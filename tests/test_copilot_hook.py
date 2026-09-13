@@ -37,7 +37,7 @@ class TestCopilotHookExtraction:
             assert run_copilot_posttooluse() == 0
             popen.assert_called_once()
             args = popen.call_args[0][0]
-            assert args == ["jcodemunch-mcp", "index-file", "/tmp/test.py"]
+            assert args == [sys.executable, "-m", "jcodemunch_mcp", "index-file", "/tmp/test.py"]
 
     def test_extracts_from_dict_toolargs_too(self, stdin_with):
         """toolArgs delivered as a dict directly (defensive)."""

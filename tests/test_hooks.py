@@ -442,7 +442,9 @@ class TestPostToolUse:
         assert rc == 0
         mock_popen.assert_called_once()
         call_args = mock_popen.call_args[0][0]
-        assert call_args == ["jcodemunch-mcp", "index-file", str(f)]
+        # By interpreter path, never the bare name (re-audit 2026-09-11: a
+        # bare name resolves from the hook's cwd - the project - on Windows).
+        assert call_args == [sys.executable, "-m", "jcodemunch_mcp", "index-file", str(f)]
 
     def test_skips_non_code_file(self, tmp_path):
         """Non-code files don't trigger indexing."""

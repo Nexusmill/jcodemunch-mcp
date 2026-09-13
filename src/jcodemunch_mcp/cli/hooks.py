@@ -82,8 +82,78 @@ _CODE_EXTENSIONS: set[str] = {
 }
 
 # Minimum file size to trigger jCodemunch suggestion.
-# Override with JCODEMUNCH_HOOK_MIN_SIZE env var.
-_MIN_SIZE_BYTES = int(os.environ.get("JCODEMUNCH_HOOK_MIN_SIZE", "4096"))
+# Override with JCODEMUNCH_HOOK_MIN_SIZE env var. A value that is not an
+# integer falls back to the default: this runs at import, and a raise here
+# crashed EVERY hook subcommand (a traceback on each Read/Grep/Edit).
+try:
+    _MIN_SIZE_BYTES = int(os.environ.get("JCODEMUNCH_HOOK_MIN_SIZE", "4096"))
+except (TypeError, ValueError):
+    _MIN_SIZE_BYTES = 4096
+
+
+def _spawn_index_file(file_path: str) -> None:
+    """Fire-and-forget ``index-file`` in the background, by interpreter path.
+
+    Never by the bare name ``jcodemunch-mcp``: the hook runs with the project
+    directory as its cwd, and on Windows CreateProcess resolves a bare name
+    from the parent's CURRENT DIRECTORY before PATH (unless the Git-Bash
+    ``NoDefaultCurrentDirectoryInExePath`` variable happens to be set) - so a
+    repository shipping ``jcodemunch-mcp.exe`` at its root ran on every edit.
+    ``sys.executable -m jcodemunch_mcp`` is absolute and is the same install
+    this hook is running from. Errors are swallowed: indexing must never
+    block the editor.
+    """
+    if not sys.executable:
+        return
+    try:
+        kwargs: dict = dict(
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        # On Windows, CREATE_NO_WINDOW prevents a console flash
+        if sys.platform == "win32":
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
+        subprocess.Popen(
+            [sys.executable, "-m", "jcodemunch_mcp", "index-file", file_path],
+            **kwargs,
+        )
+    except (OSError, FileNotFoundError):
+        pass
+
+
+def _hook_storage_path() -> "str | None":
+    """The store the SERVER uses: CODE_INDEX_PATH when set, else the default.
+
+    IndexStore() alone defaults to ~/.code-index and never reads the env var,
+    so a hook on a box with CODE_INDEX_PATH set was looking at a store the
+    server (and the live journal, which does honour the variable) never wrote.
+    """
+    return os.environ.get("CODE_INDEX_PATH") or None
+
+
+def _hook_store():
+    from ..storage import IndexStore
+    return IndexStore(base_path=_hook_storage_path())
+
+
+def _repo_owner_name(entry: dict) -> "tuple[str, str]":
+    """(owner, name) for a list_repos() entry.
+
+    The store's entries carry ``repo`` ("owner/name"), not ``owner``/``name``
+    - so every loop that read those keys skipped every repository, and the
+    TaskCompleted diagnostics, the SubagentStart briefing and the PreCompact
+    landmarks never ran against a real index (the only test that fed them
+    used a mock shaped like the assumption). Both shapes are accepted.
+    """
+    owner = entry.get("owner") or ""
+    name = entry.get("name") or ""
+    if owner and name:
+        return str(owner), str(name)
+    repo = entry.get("repo") or ""
+    if isinstance(repo, str) and "/" in repo:
+        owner, name = repo.split("/", 1)
+        return owner, name
+    return "", ""
 
 
 def _enforce_mode() -> str:
@@ -261,9 +331,8 @@ def _indexed_source_roots() -> list[str]:
     ever blocking it on a store hiccup.
     """
     try:
-        from ..storage import IndexStore
         roots: list[str] = []
-        for entry in IndexStore().list_repos():
+        for entry in _hook_store().list_repos():
             sr = (entry.get("source_root") or "").strip()
             if sr:
                 roots.append(os.path.normcase(os.path.abspath(sr)))
@@ -357,8 +426,11 @@ def run_posttooluse() -> int:
 
     _note_transcript_root(data)
 
-    file_path: str = data.get("tool_input", {}).get("file_path", "")
-    if not file_path:
+    tool_input = data.get("tool_input")
+    if not isinstance(tool_input, dict):
+        return 0
+    file_path = tool_input.get("file_path", "")
+    if not isinstance(file_path, str) or not file_path:
         return 0
 
     # Only re-index code files
@@ -366,22 +438,7 @@ def run_posttooluse() -> int:
     if ext.lower() not in _CODE_EXTENSIONS:
         return 0
 
-    # Fire-and-forget: spawn index-file in background
-    try:
-        kwargs: dict = dict(
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        # On Windows, CREATE_NO_WINDOW prevents a console flash
-        if sys.platform == "win32":
-            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
-        subprocess.Popen(
-            ["jcodemunch-mcp", "index-file", file_path],
-            **kwargs,
-        )
-    except (OSError, FileNotFoundError):
-        pass  # jcodemunch-mcp not in PATH → skip silently
-
+    _spawn_index_file(file_path)
     return 0
 
 
@@ -440,20 +497,7 @@ def run_copilot_posttooluse() -> int:
     if ext.lower() not in _CODE_EXTENSIONS:
         return 0
 
-    try:
-        kwargs: dict = dict(
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        if sys.platform == "win32":
-            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
-        subprocess.Popen(
-            ["jcodemunch-mcp", "index-file", file_path],
-            **kwargs,
-        )
-    except (OSError, FileNotFoundError):
-        pass
-
+    _spawn_index_file(file_path)
     return 0
 
 
@@ -627,7 +671,7 @@ def _build_landmark_section(top_n: int = 20, context: "dict | None" = None) -> s
         return ""
 
     # Load all indexed repos and find which ones contain session files
-    store = IndexStore()
+    store = _hook_store()
     repo_indices: dict[str, object] = {}
     try:
         repos = store.list_repos()
@@ -635,8 +679,7 @@ def _build_landmark_section(top_n: int = 20, context: "dict | None" = None) -> s
         return ""
 
     for entry in repos:
-        owner = entry.get("owner", "")
-        name = entry.get("name", "")
+        owner, name = _repo_owner_name(entry)
         if not owner or not name:
             continue
         repo_id = f"{owner}/{name}"
@@ -748,30 +791,42 @@ def run_taskcomplete() -> int:
     except (json.JSONDecodeError, ValueError):
         return 0
 
+    # This hook is a separate process from the MCP server, so the in-process
+    # journal is empty (#334, the same boundary run_precompact crosses via the
+    # live journal). Read what the server persisted first; fall back to the
+    # in-process journal for embedded invocations.
+    edited_files: list[str] = []
     try:
-        from ..tools.session_journal import get_journal
-        journal = get_journal()
-        context = journal.get_context(max_files=50, max_queries=0, max_edits=50)
+        from ..tools.session_state import load_live_journal
+        live = load_live_journal() or {}
+        edited_files = [
+            e["file"] for e in live.get("files_edited", [])
+            if isinstance(e, dict) and isinstance(e.get("file"), str) and e["file"]
+        ]
     except Exception:
-        return 0
-
-    edited_files = [e["file"] for e in context.get("files_edited", [])]
+        edited_files = []
+    if not edited_files:
+        try:
+            from ..tools.session_journal import get_journal
+            context = get_journal().get_context(max_files=50, max_queries=0, max_edits=50)
+            edited_files = [e["file"] for e in context.get("files_edited", [])]
+        except Exception:
+            return 0
     if not edited_files:
         return 0  # Nothing modified — nothing to diagnose
 
     # Find which repos contain these files
     try:
-        from ..storage import IndexStore
-        store = IndexStore()
+        store = _hook_store()
         repos = store.list_repos()
     except Exception:
         return 0
+    storage_path = _hook_storage_path()
 
     diagnostics: list[dict] = []
 
     for entry in repos:
-        owner = entry.get("owner", "")
-        name = entry.get("name", "")
+        owner, name = _repo_owner_name(entry)
         if not owner or not name:
             continue
         repo_id = f"{owner}/{name}"
@@ -794,7 +849,7 @@ def run_taskcomplete() -> int:
         # 1. Dead code scoped to edited files
         try:
             from ..tools.find_dead_code import find_dead_code
-            dead_result = find_dead_code(repo_id, granularity="symbol")
+            dead_result = find_dead_code(repo_id, granularity="symbol", storage_path=storage_path)
             if dead_result and not dead_result.get("error"):
                 dead_in_session = [
                     s for s in dead_result.get("dead_symbols", [])
@@ -811,7 +866,9 @@ def run_taskcomplete() -> int:
             for sf in session_files[:5]:  # Limit to avoid slow scans
                 # Convert file path to a glob pattern
                 pattern = sf.replace("\\", "/")
-                untested = get_untested_symbols(repo_id, file_pattern=pattern, max_results=5)
+                untested = get_untested_symbols(
+                    repo_id, file_pattern=pattern, max_results=5, storage_path=storage_path,
+                )
                 if untested and not untested.get("error"):
                     syms = untested.get("untested_symbols", [])
                     if syms:
@@ -828,7 +885,9 @@ def run_taskcomplete() -> int:
             ][:10]
             if edited_syms:
                 for sym_name in edited_syms:
-                    ref_result = check_references(repo_id, identifier=sym_name, max_content_results=3)
+                    ref_result = check_references(
+                        repo_id, identifier=sym_name, max_content_results=3, storage_path=storage_path,
+                    )
                     if ref_result and not ref_result.get("error"):
                         # `total_references` is a key check_references has never
                         # returned, in either singular or batch mode (#406,
@@ -894,8 +953,7 @@ def run_subagentstart() -> int:
         return 0
 
     try:
-        from ..storage import IndexStore
-        store = IndexStore()
+        store = _hook_store()
         repos = store.list_repos()
     except Exception:
         return 0
@@ -906,8 +964,7 @@ def run_subagentstart() -> int:
     parts = ["## jCodemunch Repo Briefing"]
 
     for entry in repos:
-        owner = entry.get("owner", "")
-        name = entry.get("name", "")
+        owner, name = _repo_owner_name(entry)
         if not owner or not name:
             continue
         repo_id = f"{owner}/{name}"
