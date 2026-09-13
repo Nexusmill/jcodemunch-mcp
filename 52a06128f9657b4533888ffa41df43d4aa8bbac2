@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "52a06128f9657b4533888ffa41df43d4aa8bbac2",
+ "when": "20260913-121615",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "c01895ec6f2a1abda3b7a36394b913e880b45a91e19960a283d420a44d9c8d1d",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-121609",
+   "artifact": ".adversary\\reviews\\gate_20260913-121609.md"
+  },
+  "src/jcodemunch_mcp/runtime/sql_log.py": {
+   "sha": "4da6825b8e7330590f7431727b2d1206a47ac7ca42ad6459f56b9b4d8a93c02e",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-121609",
+   "artifact": ".adversary\\reviews\\gate_20260913-121609.md"
+  },
+  "tests/test_runtime_sql_log_hardening.py": {
+   "sha": "85283de2b3a73750ed4e873b24bd683f44a93ef5ca9cdd4deab42895734c844e",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-121609",
+   "artifact": ".adversary\\reviews\\gate_20260913-121609.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-121609.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 14197, 'completion_tokens': 22408, 'total_tokens': 36605, 'cost': 0.00998682895, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.00998682895, 'upstream_inference_prompt_cost': 0.00159503295, 'upstream_inference_completions_cost': 0.008391796}, 'completion_tokens_details': {'reasoning_tokens': 21411, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/runtime/sql_log.py', 'tests/test_runtime_sql_log_hardening.py']\n\n## Adversarial Review\n\n**Scope:** rewrite of SELECT-list extraction in `sql_log.py` (`_select_list` replacing `_SELECT_LIST_RE`), `_BARE_IDENT_RE` lookahead hardening, two new manifest rows, one new test file.\n\n**Semantic diff hunt (old `_SELECT_LIST_RE` vs new `_select_list`):**\n\n- Anchoring: both find the *first* `\\bSELECT\\b`; both fail on `SELECTFROM t` (`\\b` after T blocked by F) \u2014 test case 7 verified. Both return nothing with no FROM (`SELECT a`) \u2014 case 8 verified.\n- The old pattern required `\\s+` between SELECT and the list; the new `body[:1].isspace()` check enforces the same. The old `(?:DISTINCT\\s+)?` vs new `\\s*DISTINCT\\b`: the new variant additionally strips `SELECT DISTINCT(a)` (no space after DISTINCT), where old left `DISTINCT` in the list \u2014 but `distinct` is keyword-filtered downstream, so column output is identical.\n- First-FROM selection: the new code can stop at a FROM *not preceded by whitespace* where old skipped to a later FROM. I traced every shape this can produce: `SELECT (a)FROM t` \u2014 new yields `(\"\",\"a\")` (old yielded nothing; new is strictly more correct, and this is valid Postgres). The only case where the new body is a strict *prefix* of the old list (losing old captures) requires \u22652 FROM clauses with keyword-adjacent spacing, e.g. `SELECT (a)FROM t, (b) FROM u` \u2014 invalid SQL that both parsers mangle. On realistic log/pg_stat_statements spacing, behaviors coincide. Not a defect for a declared heuristic extractor.\n- `_BARE_IDENT_RE` `(?![A-Za-z0-9_]|\\s*\\()`: for the unquoted alternative, greedy `[A-Za-z0-9_]*` already consumes the maximal word run, so the new first branch only fires where the *old* code produced phantom truncated prefixes (`coun`, `ma`, `my_ud`) \u2014 all garbage. Only theoretical loss: a *quoted* ident immediately followed by a word char (`\"abc\"x`), which is not valid SQL. Quoted idents followed by real delimiters (`\"col\",`, `\"col\")`) still match and still `.strip('\"')`. Verified against `count(*)`, `max(price)`, `lower (name)`, `count\\n(`, trailing-ident-at-body-end \u2014 all behave as the tests assert.\n- **Performance claim verified by trace:** `_select_list` is two linear `search` calls + one slice + one `match` + one `strip` \u2014 linear. On the 644 KB adversarial input, the residual cost is the new `_BARE_IDENT_RE` failing per `col` token: the `\\s*\\(` branch scans the 800-space run once plus O(1) backtracks \u2248 O(n) per token, O(n\u00b2) total \u2248 1.3M steps for n=800 \u2014 comfortably inside the 1.5 s bound. The old `.+?\\s+\\bFROM\\b` would have been ~4\u00d710\u00b9\u00b9 steps on the same input; the fix is real. `_QUALIFIED_COL_RE.finditer/sub` and `_PREDICATE_BLOCK_RE.finditer` are linear on this input (no dots, no predicate keywords). No `_SELECT_LIST_RE` references remain anywhere in the file.\n- I hand-executed all 8 parametrized cases plus the function-name test against the new code \u2014 every expected `tables`/`columns` list matches exactly, including order (qualified whole-SQL scan first, then select-list bares, then predicate bares; single-letter predicate noise filtered; `AS`/keyword filtering intact).\n- Callers: `_build_record`/`SqlQueryRecord`/public API signatures unchanged; `sql_ingest.py` and the HTTP route are structurally unaffected.\n\n**Manifest:** two new top-level rows (`sql_log.py`, `sql_ingest.py`) \u2014 absolute keys, `rel` present, `modes` table, full 64-hex sha, no duplicate keys against the 25 pre-existing entries, no wrapper object, no relative keys. Matches canonical store shape per doctrine. Trailing-newline absence is pre-existing. Test file needs no manifest row (no src file has one for tests).\n\n**Test file:** timing assertion has a ~3-orders-of-magnitude margin; imports resolve against the staged module.\n\nNo logic regression, no broken caller, no contract break with the surrounding code, no manifest doctrine violation found.\n\nVERDICT: CLEAR"
+ }
+}
