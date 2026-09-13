@@ -119,7 +119,10 @@ def _encode_message(obj: dict) -> bytes:
 def _read_message(stream) -> Optional[dict]:
     """Read a single JSON-RPC message from a byte stream.
 
-    Returns None on EOF or parse error.
+    Returns None ONLY on EOF. A malformed frame (stray blank line, missing
+    Content-Length, undecodable body) is skipped and reported as ``{}`` so the
+    reader keeps going: a server that emits one odd line must not silently
+    disable every later request for the rest of the session.
     """
     headers: dict[str, str] = {}
     while True:
@@ -128,24 +131,31 @@ def _read_message(stream) -> Optional[dict]:
             return None
         line_str = line.decode("ascii", errors="replace").strip()
         if not line_str:
-            break
+            if headers:
+                break
+            continue  # stray blank line before any header
         if ":" in line_str:
             key, _, value = line_str.partition(":")
             headers[key.strip().lower()] = value.strip()
 
-    content_length = int(headers.get("content-length", "0"))
+    try:
+        content_length = int(headers.get("content-length", "0"))
+    except ValueError:
+        content_length = 0
     if content_length <= 0:
-        return None
+        logger.debug("LSP: frame without Content-Length skipped")
+        return {}
 
     body = stream.read(content_length)
     if len(body) < content_length:
         return None
 
     try:
-        return json.loads(body)
+        parsed = json.loads(body)
     except json.JSONDecodeError:
         logger.debug("LSP: failed to parse response body", exc_info=True)
-        return None
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
 
 
 # ───────────────────────────────────────────────────────────────────
@@ -173,6 +183,8 @@ class LSPServer:
         self._pending: dict[int, threading.Event] = {}
         self._responses: dict[int, Any] = {}
         self._reader_thread: Optional[threading.Thread] = None
+        self._stderr_thread: Optional[threading.Thread] = None
+        self._write_lock = threading.Lock()
         self._shutdown = False
 
     @property
@@ -209,6 +221,12 @@ class LSPServer:
             target=self._read_loop, daemon=True, name=f"lsp-reader-{self.language}",
         )
         self._reader_thread.start()
+        # A server that logs more than the pipe buffer to stderr blocks on its
+        # own write if nobody reads it, stalling every in-flight request.
+        self._stderr_thread = threading.Thread(
+            target=self._drain_stderr, daemon=True, name=f"lsp-stderr-{self.language}",
+        )
+        self._stderr_thread.start()
 
         if not self._initialize():
             self.stop()
@@ -220,11 +238,14 @@ class LSPServer:
         """Gracefully shut down the LSP server."""
         self._shutdown = True
         if self._process and self._process.poll() is None:
-            try:
-                self._send_request("shutdown", {})
-                self._send_notification("exit", None)
-            except Exception:
-                pass
+            # Only a server that completed the handshake owes us a shutdown
+            # reply; asking a broken one would burn a second full timeout.
+            if self._initialized:
+                try:
+                    self._send_request("shutdown", {})
+                    self._send_notification("exit", None)
+                except Exception:
+                    pass
             try:
                 self._process.terminate()
                 self._process.wait(timeout=5)
@@ -250,8 +271,7 @@ class LSPServer:
         with self._lock:
             self._pending[rid] = event
         try:
-            self._process.stdin.write(_encode_message(msg))
-            self._process.stdin.flush()
+            self._write(msg)
         except (BrokenPipeError, OSError):
             logger.debug("LSP: pipe broken for %s", self.language)
             with self._lock:
@@ -275,29 +295,69 @@ class LSPServer:
         if params is not None:
             msg["params"] = params
         try:
+            self._write(msg)
+        except (BrokenPipeError, OSError):
+            pass
+
+    def _write(self, msg: dict) -> None:
+        """Serialise every stdin write: the reader thread answers server
+        requests while the caller thread sends its own."""
+        with self._write_lock:
             self._process.stdin.write(_encode_message(msg))
             self._process.stdin.flush()
-        except (BrokenPipeError, OSError):
+
+    def _drain_stderr(self) -> None:
+        stream = self._process.stderr if self._process else None
+        if stream is None:
+            return
+        try:
+            for line in iter(stream.readline, b""):
+                if logger.isEnabledFor(logging.DEBUG):
+                    logger.debug("LSP[%s] stderr: %s", self.language,
+                                 line.decode("utf-8", "replace").rstrip())
+        except Exception:
             pass
 
     def _read_loop(self) -> None:
         """Background thread reading LSP responses."""
-        while not self._shutdown and self.is_running:
+        process = self._process
+        while not self._shutdown:
             try:
-                msg = _read_message(self._process.stdout)
-                if msg is None:
-                    break
-                rid = msg.get("id")
-                if rid is not None:
-                    with self._lock:
-                        event = self._pending.pop(rid, None)
-                        if event:
-                            self._responses[rid] = msg.get("result")
-                            event.set()
+                msg = _read_message(process.stdout)
             except Exception:
                 if not self._shutdown:
                     logger.debug("LSP: read error for %s", self.language, exc_info=True)
                 break
+            if msg is None:
+                break  # EOF: the server is gone
+            rid = msg.get("id")
+            if msg.get("method") is not None:
+                # A server -> client request or notification. Its id lives in
+                # the SERVER's id space and may collide with one of ours; it is
+                # never a response. Decline requests so the server does not wait.
+                if rid is not None:
+                    try:
+                        self._write({
+                            "jsonrpc": "2.0", "id": rid,
+                            "error": {"code": -32601, "message": "not supported"},
+                        })
+                    except (BrokenPipeError, OSError):
+                        pass
+                continue
+            if rid is None:
+                continue
+            with self._lock:
+                event = self._pending.pop(rid, None)
+                if event:
+                    self._responses[rid] = msg.get("result")
+                    event.set()
+        # Nothing more will ever arrive: fail every waiter now instead of
+        # letting each one burn the full timeout against a dead server.
+        with self._lock:
+            for rid, event in self._pending.items():
+                self._responses[rid] = None
+                event.set()
+            self._pending.clear()
 
     def _initialize(self) -> bool:
         """Send LSP initialize + initialized handshake."""
@@ -446,13 +506,17 @@ class LSPBridge:
             self._failed_languages.add(language)
             return None
 
-        # Check if the binary exists on PATH
-        if not shutil.which(command[0]):
+        # Check if the binary exists on PATH, and launch the RESOLVED path: on
+        # Windows which() finds the PATHEXT-extended .cmd/.bat shims npm
+        # installs for pyright / typescript-language-server, which CreateProcess
+        # will not locate from the bare name.
+        resolved = shutil.which(command[0])
+        if not resolved:
             logger.debug("LSP: %s not found on PATH", command[0])
             self._failed_languages.add(language)
             return None
 
-        server = LSPServer(language, command, self.root_path, self.timeout)
+        server = LSPServer(language, [resolved, *command[1:]], self.root_path, self.timeout)
         if not server.start():
             self._failed_languages.add(language)
             return None

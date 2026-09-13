@@ -334,5 +334,17 @@
     "cost": 0.0
    }
   }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\enrichment\\lsp_bridge.py": {
+  "rel": "src\\jcodemunch_mcp\\enrichment\\lsp_bridge.py",
+  "modes": {
+   "bug": {
+    "sha": "359d99d8175c1c9682f56f85e6c5fe04a01859b69f09d9df6b16e685a2fe6d62",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__enrichment__lsp_bridge.py__bug__359d99d8.md",
+    "reviewed_at": "2026-09-13 22:40",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summary, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
  }
 }
