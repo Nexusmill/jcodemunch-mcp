@@ -71,6 +71,27 @@ def _load_yaml_all(content: str) -> list:
 # File discovery
 # ---------------------------------------------------------------------------
 
+def _is_reparse_point(path: str) -> bool:
+    """A symlink, or on Windows a junction (which os.walk(followlinks=False)
+    still descends, and os.path.islink does not see before 3.12)."""
+    if os.path.islink(path):
+        return True
+    if os.name == "nt":
+        try:
+            import stat as _stat  # noqa: PLC0415
+            return bool(os.lstat(path).st_file_attributes & _stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        except (OSError, AttributeError):
+            return False
+    return False
+
+
+def _inside(path: str, real_root: str) -> bool:
+    """Whether *path* resolves to real_root or below it."""
+    real = os.path.normcase(os.path.realpath(path))
+    root = os.path.normcase(real_root)
+    return real == root or real.startswith(root.rstrip(os.sep) + os.sep)
+
+
 def _discover_intel_files(source_root: str, scope: Optional[str] = None) -> dict[str, list[str]]:
     """Walk source_root once and categorize intel-bearing files.
 
@@ -88,17 +109,33 @@ def _discover_intel_files(source_root: str, scope: Optional[str] = None) -> dict
     }
     total = 0
 
+    # The walk never leaves the repository: a symlink or junction under
+    # source_root (or a scope that IS one) is not descended, and any
+    # directory that resolves outside the real root is pruned - the report
+    # (and .env template contents) must come from the indexed tree only.
+    real_root = os.path.realpath(source_root)
     walk_root = source_root
     rel_anchor = source_root
     if scope:
         scoped = os.path.normpath(os.path.join(source_root, scope))
-        if os.path.isdir(scoped):
+        if not os.path.isdir(scoped):
+            pass  # unscoped fallback, unchanged
+        elif _is_reparse_point(scoped) or not _inside(scoped, real_root):
+            logger.warning("get_project_intel: scope %r resolves outside source_root; nothing discovered", scope)
+            return found
+        else:
             walk_root = scoped
             rel_anchor = scoped
 
     for dirpath, dirnames, filenames in os.walk(walk_root, followlinks=False):
-        # Prune skipped directories
-        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+        # Prune skipped directories, links/junctions, and anything that
+        # resolves outside the real root
+        dirnames[:] = [
+            d for d in dirnames
+            if d not in _SKIP_DIRS
+            and not _is_reparse_point(os.path.join(dirpath, d))
+            and _inside(os.path.join(dirpath, d), real_root)
+        ]
 
         rel_dir = os.path.relpath(dirpath, rel_anchor).replace("\\", "/")
         if rel_dir == ".":
@@ -1011,8 +1048,15 @@ def collect_project_intel(
         _discover_intel_files(source_root, scope=scope_path) if need_fs else {}
     )
 
-    # Phase 2: Parse discovered files
+    # Phase 2: Parse discovered files. One file that parses but has an
+    # unexpected shape must not take the whole report down: it is skipped
+    # and NAMED in parse_failures, so the omission is visible.
     result_categories: dict = {}
+    parse_failures: list[str] = []
+
+    def _failed(rel: str, fpath: str) -> None:
+        parse_failures.append(rel)
+        logger.debug("get_project_intel: failed to parse %s", fpath, exc_info=True)
 
     if "infra" in cats:
         dockerfiles = []
@@ -1026,14 +1070,17 @@ def collect_project_intel(
             rel = os.path.relpath(fpath, source_root).replace("\\", "/")
             fname = os.path.basename(fpath).lower()
 
-            if fname == "dockerfile" or fname.startswith("dockerfile.") or fname.endswith(".dockerfile"):
-                dockerfiles.append(_parse_dockerfile(content, rel))
-            elif fname in ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"):
-                compose_services.extend(_parse_compose(content, rel))
-            else:
-                # Potential K8s manifest
-                resources = _parse_k8s_manifest(content, rel)
-                k8s_resources.extend(resources)
+            try:
+                if fname == "dockerfile" or fname.startswith("dockerfile.") or fname.endswith(".dockerfile"):
+                    dockerfiles.append(_parse_dockerfile(content, rel))
+                elif fname in ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"):
+                    compose_services.extend(_parse_compose(content, rel))
+                else:
+                    # Potential K8s manifest
+                    resources = _parse_k8s_manifest(content, rel)
+                    k8s_resources.extend(resources)
+            except Exception:  # noqa: BLE001 - shape-invalid file, see parse_failures
+                _failed(rel, fpath)
 
         # Also pull Terraform from index
         tf_data = _collect_infra_from_index(index)
@@ -1053,12 +1100,15 @@ def collect_project_intel(
                 continue
             rel = os.path.relpath(fpath, source_root).replace("\\", "/")
 
-            if ".github/workflows" in rel.replace("\\", "/"):
-                pipelines.append(_parse_github_actions(content, rel))
-            elif ".gitlab-ci" in os.path.basename(fpath).lower():
-                pipelines.append(_parse_gitlab_ci(content, rel))
-            elif ".circleci" in rel.replace("\\", "/"):
-                pipelines.append(_parse_circleci(content, rel))
+            try:
+                if ".github/workflows" in rel.replace("\\", "/"):
+                    pipelines.append(_parse_github_actions(content, rel))
+                elif ".gitlab-ci" in os.path.basename(fpath).lower():
+                    pipelines.append(_parse_gitlab_ci(content, rel))
+                elif ".circleci" in rel.replace("\\", "/"):
+                    pipelines.append(_parse_circleci(content, rel))
+            except Exception:  # noqa: BLE001
+                _failed(rel, fpath)
 
         result_categories["ci"] = {"pipelines": pipelines}
 
@@ -1069,7 +1119,11 @@ def collect_project_intel(
             if content is None:
                 continue
             rel = os.path.relpath(fpath, source_root).replace("\\", "/")
-            parsed = _parse_env_template(content, rel)
+            try:
+                parsed = _parse_env_template(content, rel)
+            except Exception:  # noqa: BLE001
+                _failed(rel, fpath)
+                continue
             for v in parsed:
                 v["source"] = rel
             env_vars.extend(parsed)
@@ -1085,12 +1139,15 @@ def collect_project_intel(
             rel = os.path.relpath(fpath, source_root).replace("\\", "/")
             fname = os.path.basename(fpath).lower()
 
-            if fname == "package.json":
-                scripts.extend(_parse_package_scripts(content, rel))
-            elif fname in ("makefile", "gnumakefile"):
-                scripts.extend(_parse_makefile(content, rel))
-            elif fname == "pyproject.toml":
-                scripts.extend(_parse_pyproject_scripts(content, rel))
+            try:
+                if fname == "package.json":
+                    scripts.extend(_parse_package_scripts(content, rel))
+                elif fname in ("makefile", "gnumakefile"):
+                    scripts.extend(_parse_makefile(content, rel))
+                elif fname == "pyproject.toml":
+                    scripts.extend(_parse_pyproject_scripts(content, rel))
+            except Exception:  # noqa: BLE001
+                _failed(rel, fpath)
 
         result_categories["deps"] = {"scripts": scripts[:_MAX_ITEMS_PER_CATEGORY]}
 
@@ -1135,6 +1192,7 @@ def collect_project_intel(
         "discovered_files": discovered_files,
         "file_count": total_files,
         "category_count": nonempty,
+        "parse_failures": parse_failures,
     }
 
 
@@ -1198,6 +1256,8 @@ def get_project_intel(
         scoped_abs = os.path.normpath(os.path.join(source_root, normalised))
         if not os.path.isdir(scoped_abs):
             return {"error": f"scope_path {scope_path!r} is not a directory under source_root"}
+        if _is_reparse_point(scoped_abs) or not _inside(scoped_abs, os.path.realpath(source_root)):
+            return {"error": f"scope_path {scope_path!r} resolves outside source_root"}
         scope_path = normalised
     else:
         scope_path = None
@@ -1221,6 +1281,8 @@ def get_project_intel(
             "categories_requested": category,
         },
     }
+    if collected.get("parse_failures"):
+        response["parse_failures"] = collected["parse_failures"]
     if scope_path:
         response["scope_path"] = scope_path
         response["_meta"]["scope_path"] = scope_path
