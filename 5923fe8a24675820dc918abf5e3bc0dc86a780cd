@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "5923fe8a24675820dc918abf5e3bc0dc86a780cd",
+ "when": "20260913-122858",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "4f1213b097b48c592ed177308e65163bd49f0bce61c2d5a378c3e9f554039e1e",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-122854",
+   "artifact": ".adversary\\reviews\\gate_20260913-122854.md"
+  },
+  "src/jcodemunch_mcp/secret_classifier.py": {
+   "sha": "9a6bbc99dbcf50fbfd18d3cf5b8c973cdce332b3b84f03b144aa1a5be400cc67",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-122854",
+   "artifact": ".adversary\\reviews\\gate_20260913-122854.md"
+  },
+  "tests/test_secret_classifier.py": {
+   "sha": "8fc64f0a45825c959b86000cd85ff2d7d905f680d0ea676fac86478e4a65ed4e",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-122854",
+   "artifact": ".adversary\\reviews\\gate_20260913-122854.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-122854.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 13933, 'completion_tokens': 7103, 'total_tokens': 21036, 'cost': 0.00422544605, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.00422544605, 'upstream_inference_prompt_cost': 0.00156537255, 'upstream_inference_completions_cost': 0.0026600735}, 'completion_tokens_details': {'reasoning_tokens': 6302, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 1 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/secret_classifier.py', 'tests/test_secret_classifier.py']\n\n## Adversarial review of staged change\n\n**Scope of change:** (1) eight new exact-credential basename globs in `EXACT_CREDENTIAL_NAME_PATTERNS`; (2) removal of `.asc` from `DOCUMENTATION_EXTENSIONS`; (3) corresponding oracle test rows; (4) one new manifest row.\n\n**What I checked and how it resolved:**\n\n1. **New exact-name globs vs. the matcher.** None of the added patterns (`.git-credentials`, `.pgpass`, `.my.cnf`, `.s3cfg`, `.boto`, `credentials.tfrc.json`, `.terraformrc`, `terraform.rc`) contain fnmatch metacharacters, so `fnmatchcase(basename, pattern)` is literal; basenames are lowercased by `_normalize_path`, matching the lowercase patterns. No shadowing: they're inserted before the wildcard JSON globs, and `credentials.tfrc.json` does not match `credentials.json` (no `*`). Group-1 (`PATH_SPECIFIC_SECRET_PATTERNS`) can't pre-empt `.terraform.d/credentials.tfrc.json` \u2014 no trailing-segment match.\n\n2. **Hand-simulated every new oracle row against the code.** `home/.git-credentials` \u2192 basename hit, GROUP_EXACT_NAME. `my.cnf` \u2192 no pattern (`.my.cnf` is exact, no wildcard), `.cnf` not a credential ext, no secret-store parent, no `secret` token \u2192 False, as asserted. `boto.py` \u2192 no `.boto` match, `.py` in SOURCE_EXTENSIONS irrelevant since broad token never fires \u2192 False. `gpg/secret-key.asc` and `backup/secrets.asc`: suffix `.asc` no longer doc-exempt, parents (`gpg`, `backup`) are in neither `SECRET_STORE_DIRECTORY_NAMES` nor `KEY_MATERIAL_DIRECTORY_NAMES`, so both reach group 6 with the `(^|[._-])secrets?($|[._-])` boundary match \u2192 GROUP_BROAD_BASENAME, as asserted. `docs/secrets-overview.adoc` still exempt (`.adoc` retained); `release.tar.gz.asc` has no boundary `secret` token \u2192 False. The diff removes only `\".asc\"` from the frozenset literal \u2014 `.adoc`/`.asciidoc` are preserved.\n\n3. **`.asc` tightening regression check.** The removal only affects GROUP_BROAD_BASENAME (suffix gating). No pre-existing oracle row uses `.asc`; group slugs and precedence are untouched, so `security.is_secret_file` and downstream callers see no contract break. Over-exclusion of AsciiDoc prose named with a `secret` token is the documented, fail-safe tradeoff stated in the new comment \u2014 not a defect.\n\n4. **Template-gate interplay.** None of the new basenames contain a TEMPLATE_MARKER token, so the group-2 `_is_template_name` gate can't silently swallow the new matches.\n\n5. **Manifest row.** Keyed by absolute source path with `rel` and a `modes.bug` table, full sha256 in `sha`, absolute `output` \u2014 canonical shape per repo doctrine. Verified against the full staged manifest: no pre-existing entry for `secret_classifier.py` (no duplicate row), no wrapper, no relative-keyed row. Diff closes the JSON cleanly (confirmed against the full staged file).\n\n6. **Redaction tag.** The single `<REDACTED:secret-assignment>` tag sits in an unchanged docstring line (`extra_secret_path_patterns` arg description) \u2014 context the change does not touch or worsen; judged as a shape-present value in prose, not a missing token.\n\nNo logic errors, no broken callers, no test in the staged oracle fails against the staged classifier (verified by simulation), no manifest fragmentation.\n\nVERDICT: CLEAR"
+ }
+}
