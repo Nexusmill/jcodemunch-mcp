@@ -55,6 +55,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator, Optional
 
+from .resolve import sanitize_line_no
+
 logger = logging.getLogger(__name__)
 
 
@@ -218,7 +220,7 @@ def _event_from_json_obj(obj) -> Optional[StackEvent]:
 # ---------------------------------------------------------------------------
 
 _PY_TRACEBACK_HEADER = re.compile(r"^Traceback \(most recent call last\):\s*$")
-_JVM_AT_LINE = re.compile(r"^\s*at\s+([\w$.<>]+)\(([^):]+):(\d+)\)\s*$")
+_JVM_AT_LINE = re.compile(r"^\s*at\s+([\w$.<>]+)\(([^):]+):(\d+)\)\s*$", re.MULTILINE)
 _JVM_HEADER = re.compile(r"^([\w.$]+(?:Exception|Error|Throwable))(?::\s*(.*))?\s*$")
 _NODE_HEADER = re.compile(r"^([\w]*Error)(?::\s*(.*))?\s*$")
 # Node.js stack frames take two shapes:
@@ -233,7 +235,8 @@ _NODE_AT_LINE = re.compile(
     r"(?P<file>.+?)"
     r":(?P<line>\d+)"
     r"(?::\d+)?"
-    r"\)?\s*$"
+    r"\)?\s*$",
+    re.MULTILINE,
 )
 _LOG_LEVEL_HINT = re.compile(r"\b(FATAL|CRITICAL|ERROR|WARN(?:ING)?|INFO|DEBUG|TRACE)\b", re.IGNORECASE)
 _TIMESTAMP_HINT = re.compile(
@@ -298,7 +301,7 @@ def _parse_python_block(lines: list[str], start: int) -> tuple[Optional[StackEve
         if m:
             frames.append(StackFrame(
                 file_path=m.group(1),
-                line_no=int(m.group(2)),
+                line_no=sanitize_line_no(m.group(2)),
                 function_name=m.group(3).strip(),
             ))
             # The next non-empty line is the source preview — skip it.
@@ -340,7 +343,7 @@ def _parse_jvm_block(lines: list[str], start: int) -> tuple[Optional[StackEvent]
         if m:
             method_qual = m.group(1)
             file_name = m.group(2)
-            line_no = int(m.group(3))
+            line_no = sanitize_line_no(m.group(3))
             function_name = method_qual.rsplit(".", 1)[-1]
             frames.append(StackFrame(
                 file_path=file_name, line_no=line_no, function_name=function_name,
@@ -374,10 +377,7 @@ def _parse_node_block(lines: list[str], start: int) -> tuple[Optional[StackEvent
         if m:
             func = (m.group("func") or "").strip() or None
             file_name = m.group("file").strip()
-            try:
-                line_no = int(m.group("line"))
-            except ValueError:
-                line_no = None
+            line_no = sanitize_line_no(m.group("line"))
             frames.append(StackFrame(
                 file_path=file_name, line_no=line_no, function_name=func,
             ))
@@ -447,7 +447,7 @@ def _parse_frames(trace_text: str) -> list[StackFrame]:
     for m in re.finditer(r'File "([^"]+)", line (\d+), in (.+?)(?:\s|$)', trace_text):
         frames.append(StackFrame(
             file_path=m.group(1),
-            line_no=int(m.group(2)),
+            line_no=sanitize_line_no(m.group(2)),
             function_name=m.group(3).strip(),
         ))
     if frames:
@@ -457,7 +457,7 @@ def _parse_frames(trace_text: str) -> list[StackFrame]:
     for m in _JVM_AT_LINE.finditer(trace_text):
         method_qual = m.group(1)
         file_name = m.group(2)
-        line_no = int(m.group(3))
+        line_no = sanitize_line_no(m.group(3))
         frames.append(StackFrame(
             file_path=file_name,
             line_no=line_no,
@@ -469,10 +469,7 @@ def _parse_frames(trace_text: str) -> list[StackFrame]:
     # Node style
     for m in _NODE_AT_LINE.finditer(trace_text):
         func = (m.group("func") or "").strip() or None
-        try:
-            line_no = int(m.group("line"))
-        except (TypeError, ValueError):
-            line_no = None
+        line_no = sanitize_line_no(m.group("line"))
         frames.append(StackFrame(
             file_path=m.group("file").strip(),
             line_no=line_no,

@@ -27,6 +27,31 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
+# SQLite INTEGER is a signed 64-bit; binding a Python int outside this range
+# raises OverflowError from the parameterised query. Line numbers come from
+# untrusted trace records, so every parser bounds them before they reach a bind.
+_INT64_MIN = -(2**63)
+_INT64_MAX = 2**63 - 1
+
+
+def sanitize_line_no(value) -> Optional[int]:
+    """Coerce an untrusted line number to a SQLite-bindable int, else None."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        n = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if n < _INT64_MIN or n > _INT64_MAX:
+        return None
+    return n
+
+
+def _like_suffix(cut: str) -> str:
+    """Escape LIKE metacharacters so an untrusted path segment matches literally."""
+    escaped = cut.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}"
+
 
 def resolve_to_symbol_id(
     conn: sqlite3.Connection,
@@ -51,6 +76,7 @@ def resolve_to_symbol_id(
     """
     if not file_path:
         return None
+    line_no = sanitize_line_no(line_no)
 
     # 1. Exact (file, line) range match
     if line_no is not None:
@@ -87,8 +113,8 @@ def resolve_to_symbol_id(
         if not cut:
             break
         rows = conn.execute(
-            "SELECT DISTINCT file FROM symbols WHERE file LIKE ? LIMIT 16",
-            (f"%{cut}",),
+            "SELECT DISTINCT file FROM symbols WHERE file LIKE ? ESCAPE '\\' LIMIT 16",
+            (_like_suffix(cut),),
         ).fetchall()
         candidates = [r["file"] for r in rows]
         if candidates:

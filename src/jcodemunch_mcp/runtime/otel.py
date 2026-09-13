@@ -34,6 +34,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Iterator, Optional
 
+from .resolve import sanitize_line_no
+
 logger = logging.getLogger(__name__)
 
 
@@ -260,9 +262,4 @@ def _coerce_str(value) -> Optional[str]:
 
 
 def _coerce_int(value) -> Optional[int]:
-    if value is None:
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
+    return sanitize_line_no(value)
