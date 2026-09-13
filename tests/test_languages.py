@@ -1818,7 +1818,8 @@ def test_parse_fortran_module_method():
     mul = next((s for s in symbols if s.name == "multiply"), None)
     assert mul is not None
     assert mul.kind == "method"
-    assert mul.parent == "math_utils"
+    # Symbol.parent is a symbol ID (symbols.py) so hierarchy.py can attach it.
+    assert mul.parent == "math.f90::math_utils#class"
     assert mul.qualified_name == "math_utils::multiply"
     assert "Multiplies two reals" in mul.docstring
 
@@ -1830,7 +1831,7 @@ def test_parse_fortran_derived_type():
     pt = next((s for s in symbols if s.name == "Point"), None)
     assert pt is not None
     assert pt.kind == "type"
-    assert pt.parent == "math_utils"
+    assert pt.parent == "math.f90::math_utils#class"
     assert "Point" in pt.signature
 
 
@@ -1841,7 +1842,7 @@ def test_parse_fortran_parameter_constant():
     const = next((s for s in symbols if s.name == "MAX_SIZE"), None)
     assert const is not None
     assert const.kind == "constant"
-    assert const.parent == "math_utils"
+    assert const.parent == "math.f90::math_utils#class"
     assert const.qualified_name == "math_utils::MAX_SIZE"
 
 

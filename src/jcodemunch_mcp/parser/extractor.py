@@ -521,7 +521,7 @@ def _walk_tree(
     calls: Optional[list] = None,
     parent_is_container: bool = False,
 ):
-    """Recursively walk the AST and extract symbols.
+    """Walk the AST (pre-order, left to right) and extract symbols.
 
     When *call_types* and *calls* are provided, also collects call sites
     (byte_offset, called_name) in a single pass — no second AST walk needed.
@@ -530,114 +530,111 @@ def _walk_tree(
     container (a ``spec.container_node_types`` node), which is what promotes a
     child function to a method. It stays False when the parent is another
     function, so nested/closure functions keep kind='function' (audit V7).
+
+    The walk uses an explicit stack rather than recursion: tree-sitter builds
+    a left-leaning chain one level deep per operand for ``a + a + ... + a``, so
+    a generated or minified file with ~1000 terms overflowed the interpreter's
+    recursion limit and index_folder's per-file handler then dropped EVERY
+    symbol of an otherwise valid file.
     """
-    # Dart: function_signature inside method_signature is handled by method_signature
-    if node.type == "function_signature" and node.parent and node.parent.type == "method_signature":
-        return
-
     is_cpp = language in ("cpp", "arduino")
-    local_scope_parts = scope_parts or []
-    next_parent = parent_symbol
-    next_class_scope_depth = class_scope_depth
-    next_is_container = parent_is_container
+    collect_calls = call_types is not None and calls is not None
+    is_js = language in ("javascript", "typescript", "tsx")
 
-    if is_cpp and node.type == "namespace_definition":
-        ns_name = _extract_cpp_namespace_name(node, source_bytes)
-        if ns_name:
-            local_scope_parts = [*local_scope_parts, ns_name]
+    # (node, parent_symbol, scope_parts, class_scope_depth, parent_is_container)
+    stack = [(node, parent_symbol, scope_parts or [], class_scope_depth, parent_is_container)]
+    while stack:
+        node, parent_symbol, local_scope_parts, class_scope_depth, parent_is_container = stack.pop()
 
-    # Collect call sites during the same walk (when enabled)
-    if call_types is not None and calls is not None and node.type in call_types:
-        name = _extract_call_name(node, source_bytes)
-        if name:
-            calls.append((node.start_byte, name))
+        # Dart: function_signature inside method_signature is handled by method_signature
+        if node.type == "function_signature" and node.parent and node.parent.type == "method_signature":
+            continue
 
-    # Check if this node is a symbol
-    if node.type in spec.symbol_node_types:
-        # C++ declarations include non-function declarations. Filter those out.
-        if not (is_cpp and node.type in {"declaration", "field_declaration"} and not _is_cpp_function_declaration(node)):
-            symbol = _extract_symbol(
-                node,
-                spec,
-                source_bytes,
-                filename,
-                language,
-                parent_symbol,
-                local_scope_parts,
-                class_scope_depth,
-                parent_is_container,
-            )
-            if symbol:
-                symbols.append(symbol)
-                if is_cpp:
-                    if _is_cpp_type_container(node):
+        next_parent = parent_symbol
+        next_class_scope_depth = class_scope_depth
+        next_is_container = parent_is_container
+
+        if is_cpp and node.type == "namespace_definition":
+            ns_name = _extract_cpp_namespace_name(node, source_bytes)
+            if ns_name:
+                local_scope_parts = [*local_scope_parts, ns_name]
+
+        # Collect call sites during the same walk (when enabled)
+        if collect_calls and node.type in call_types:
+            name = _extract_call_name(node, source_bytes)
+            if name:
+                calls.append((node.start_byte, name))
+
+        # Check if this node is a symbol
+        if node.type in spec.symbol_node_types:
+            # C++ declarations include non-function declarations. Filter those out.
+            if not (is_cpp and node.type in {"declaration", "field_declaration"} and not _is_cpp_function_declaration(node)):
+                symbol = _extract_symbol(
+                    node,
+                    spec,
+                    source_bytes,
+                    filename,
+                    language,
+                    parent_symbol,
+                    local_scope_parts,
+                    class_scope_depth,
+                    parent_is_container,
+                )
+                if symbol:
+                    symbols.append(symbol)
+                    if is_cpp:
+                        if _is_cpp_type_container(node):
+                            next_parent = symbol
+                            next_class_scope_depth = class_scope_depth + 1
+                    else:
                         next_parent = symbol
-                        next_class_scope_depth = class_scope_depth + 1
-                else:
-                    next_parent = symbol
-                    next_is_container = node.type in spec.container_node_types
-                # Python field-centric classes (dataclass / Pydantic / attrs):
-                # surface annotated class-body fields as `field` child symbols so
-                # outlines expose the class contract, not just its name (#355).
-                if language == "python" and node.type == "class_definition":
-                    symbols.extend(
-                        _extract_python_class_fields(node, symbol, source_bytes, filename, language)
-                    )
+                        next_is_container = node.type in spec.container_node_types
+                    # Python field-centric classes (dataclass / Pydantic / attrs):
+                    # surface annotated class-body fields as `field` child symbols so
+                    # outlines expose the class contract, not just its name (#355).
+                    if language == "python" and node.type == "class_definition":
+                        symbols.extend(
+                            _extract_python_class_fields(node, symbol, source_bytes, filename, language)
+                        )
 
-    # Check for arrow/function-expression variable assignments in JS/TS
-    if node.type == "variable_declarator" and language in ("javascript", "typescript", "tsx"):
-        var_func = _extract_variable_function(
-            node, spec, source_bytes, filename, language, parent_symbol
-        )
-        if var_func:
-            symbols.append(var_func)
+        # Check for arrow/function-expression variable assignments in JS/TS
+        if node.type == "variable_declarator" and is_js:
+            var_func = _extract_variable_function(
+                node, spec, source_bytes, filename, language, parent_symbol, parent_is_container
+            )
+            if var_func:
+                symbols.append(var_func)
 
-    # Check for constant patterns (top-level assignments with UPPER_CASE names)
-    if node.type in spec.constant_patterns and parent_symbol is None:
-        symbols.extend(_extract_constants(node, spec, source_bytes, filename, language))
+        # Check for constant patterns (top-level assignments with UPPER_CASE names)
+        if node.type in spec.constant_patterns and parent_symbol is None:
+            symbols.extend(_extract_constants(node, spec, source_bytes, filename, language))
 
-    # A JS/TS class field INITIALIZER is not the class body. Everything the
-    # initializer contains is attributed to the field, never to the class.
-    #
-    # `class Host { handlers = { onDone(){} } }` puts a `method_definition`
-    # under `Host` -- the grammar uses that node type for object-literal
-    # shorthand as well as for real methods, and the only discriminator is the
-    # parent. Left alone it yields `Host.onDone`, a member `Host` does not
-    # declare. A free `function_declaration` in an arrow initializer has the
-    # same symptom by a different route: a field initializer is not a scope
-    # boundary, so `parent_is_container` survives into it and promotes the
-    # function to a method.
-    #
-    # A real class method is a DIRECT child of `class_body` and never reaches
-    # here, so declared members are untouched. Object literals inside a
-    # FUNCTION are also untouched: `pluginCreator.prepare` is ordinary lexical
-    # nesting, the same shape Python already emits for `Host.real.inner`.
-    if (
-        language in ("javascript", "typescript", "tsx")
-        and node.type in _JS_CLASS_FIELD_NODE_TYPES
-        and parent_symbol is not None
-    ):
-        field_scope = _js_field_scope(node, parent_symbol, source_bytes, language)
-        if field_scope is not None:
-            next_parent = field_scope
-            next_is_container = False
+        # A JS/TS class field INITIALIZER is not the class body. Everything the
+        # initializer contains is attributed to the field, never to the class.
+        #
+        # `class Host { handlers = { onDone(){} } }` puts a `method_definition`
+        # under `Host` -- the grammar uses that node type for object-literal
+        # shorthand as well as for real methods, and the only discriminator is the
+        # parent. Left alone it yields `Host.onDone`, a member `Host` does not
+        # declare. A free `function_declaration` in an arrow initializer has the
+        # same symptom by a different route: a field initializer is not a scope
+        # boundary, so `parent_is_container` survives into it and promotes the
+        # function to a method.
+        #
+        # A real class method is a DIRECT child of `class_body` and never reaches
+        # here, so declared members are untouched. Object literals inside a
+        # FUNCTION are also untouched: `pluginCreator.prepare` is ordinary lexical
+        # nesting, the same shape Python already emits for `Host.real.inner`.
+        if is_js and node.type in _JS_CLASS_FIELD_NODE_TYPES and parent_symbol is not None:
+            field_scope = _js_field_scope(node, parent_symbol, source_bytes, language)
+            if field_scope is not None:
+                next_parent = field_scope
+                next_is_container = False
 
-    # Recurse into children
-    for child in node.children:
-        _walk_tree(
-            child,
-            spec,
-            source_bytes,
-            filename,
-            language,
-            symbols,
-            next_parent,
-            local_scope_parts,
-            next_class_scope_depth,
-            call_types,
-            calls,
-            next_is_container,
-        )
+        # Children go on the stack in reverse so the leftmost is processed
+        # first: identical pre-order to the recursive walk this replaced.
+        for child in reversed(node.children):
+            stack.append((child, next_parent, local_scope_parts, next_class_scope_depth, next_is_container))
 
 
 # Class field declarations in the JS grammar (`field_definition`) and the
@@ -1407,8 +1404,14 @@ def _extract_variable_function(
     filename: str,
     language: str,
     parent_symbol: Optional[Symbol] = None,
+    parent_is_container: bool = False,
 ) -> Optional[Symbol]:
-    """Extract a function from `const name = () => {}` or `const name = function() {}`."""
+    """Extract a function from `const name = () => {}` or `const name = function() {}`.
+
+    Scoped exactly like a declared function (see ``_extract_symbol``): the
+    qualified name chains through the parent's qualified name, and only a
+    class/type container promotes the result to a method (audit V7).
+    """
     # node is a variable_declarator
     name_node = node.child_by_field_name("name")
     if not name_node or name_node.type != "identifier":
@@ -1422,8 +1425,9 @@ def _extract_variable_function(
 
     kind = "function"
     if parent_symbol:
-        qualified_name = f"{parent_symbol.name}.{name}"
-        kind = "method"
+        qualified_name = f"{parent_symbol.qualified_name}.{name}"
+        if parent_is_container:
+            kind = "method"
     else:
         qualified_name = name
 
@@ -5200,13 +5204,13 @@ def _parse_lua_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             field_node = name_node.child_by_field_name("field")
             table = _node_text(table_node) if table_node else ""
             field = _node_text(field_node) if field_node else _node_text(name_node)
-            return field, f"{table}.{field}", table or None
+            return field, f"{table}.{field}", None
         elif ntype == "method_index_expression":
             table_node = name_node.child_by_field_name("table")
             method_node = name_node.child_by_field_name("method")
             table = _node_text(table_node) if table_node else ""
             method = _node_text(method_node) if method_node else _node_text(name_node)
-            return method, f"{table}:{method}", table or None
+            return method, f"{table}:{method}", None
         else:
             text = _node_text(name_node)
             return text, text, None
@@ -5318,13 +5322,13 @@ def _parse_luau_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             field_node = name_node.child_by_field_name("field")
             table = _node_text(table_node) if table_node else ""
             field = _node_text(field_node) if field_node else _node_text(name_node)
-            return field, f"{table}.{field}", table or None
+            return field, f"{table}.{field}", None
         elif ntype == "method_index_expression":
             table_node = name_node.child_by_field_name("table")
             method_node = name_node.child_by_field_name("method")
             table = _node_text(table_node) if table_node else ""
             method = _node_text(method_node) if method_node else _node_text(name_node)
-            return method, f"{table}:{method}", table or None
+            return method, f"{table}:{method}", None
         else:
             text = _node_text(name_node)
             return text, text, None
@@ -5780,7 +5784,9 @@ def _parse_fortran_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             language="fortran",
             signature=signature,
             docstring=docstring,
-            parent=parent,
+            # `parent` arrives as the enclosing module/program NAME; Symbol.parent
+            # is a symbol id (hierarchy.py attaches children by id).
+            parent=make_symbol_id(filename, parent, "class") if parent else None,
             line=row + 1,
             end_line=end_row + 1,
             byte_offset=node.start_byte,
@@ -9043,10 +9049,9 @@ def _parse_pascal_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
       declTypes > declType > identifier (with declClass/declRecord)
       declConsts > declConst > identifier
     """
-    try:
-        parser = get_parser("pascal")
-    except Exception:
-        return []
+    # A missing/broken grammar propagates (like fsharp/clojure/elisp/nim/tcl/
+    # dlang) so index_folder records "Failed to parse" instead of an empty file.
+    parser = get_parser("pascal")
 
     tree = parser.parse(source_bytes)
     source = ByteSlicedSource(source_bytes)
@@ -9140,10 +9145,9 @@ def _parse_matlab_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
       function_definition > function_arguments (parameters)
       class_definition > identifier, methods > function_definition
     """
-    try:
-        parser = get_parser("matlab")
-    except Exception:
-        return []
+    # A missing/broken grammar propagates (like fsharp/clojure/elisp/nim/tcl/
+    # dlang) so index_folder records "Failed to parse" instead of an empty file.
+    parser = get_parser("matlab")
 
     tree = parser.parse(source_bytes)
     source = ByteSlicedSource(source_bytes)
@@ -9226,10 +9230,9 @@ def _parse_ada_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
       full_type_declaration > identifier
       object_declaration > identifier (for constants)
     """
-    try:
-        parser = get_parser("ada")
-    except Exception:
-        return []
+    # A missing/broken grammar propagates (like fsharp/clojure/elisp/nim/tcl/
+    # dlang) so index_folder records "Failed to parse" instead of an empty file.
+    parser = get_parser("ada")
 
     tree = parser.parse(source_bytes)
     source = ByteSlicedSource(source_bytes)
@@ -9410,10 +9413,9 @@ def _parse_commonlisp_symbols(source_bytes: bytes, filename: str) -> list[Symbol
       defun > defun_header > defun_keyword + sym_lit (for name)
       list_lit > sym_lit("defclass"/"defstruct"/...) + sym_lit(name)
     """
-    try:
-        parser = get_parser("commonlisp")
-    except Exception:
-        return []
+    # A missing/broken grammar propagates (like fsharp/clojure/elisp/nim/tcl/
+    # dlang) so index_folder records "Failed to parse" instead of an empty file.
+    parser = get_parser("commonlisp")
 
     tree = parser.parse(source_bytes)
     source = ByteSlicedSource(source_bytes)
@@ -9502,10 +9504,9 @@ def _parse_solidity_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
       function_definition/event_definition/modifier_definition > identifier
       struct_declaration/enum_declaration > identifier
     """
-    try:
-        parser = get_parser("solidity")
-    except Exception:
-        return []
+    # A missing/broken grammar propagates (like fsharp/clojure/elisp/nim/tcl/
+    # dlang) so index_folder records "Failed to parse" instead of an empty file.
+    parser = get_parser("solidity")
 
     tree = parser.parse(source_bytes)
     source = ByteSlicedSource(source_bytes)
@@ -9613,10 +9614,9 @@ def _parse_zig_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
     pub keyword is a sibling preceding Decl.
     Structs/enums/unions appear as VarDecl with struct/enum/union expressions.
     """
-    try:
-        parser = get_parser("zig")
-    except Exception:
-        return []
+    # A missing/broken grammar propagates (like fsharp/clojure/elisp/nim/tcl/
+    # dlang) so index_folder records "Failed to parse" instead of an empty file.
+    parser = get_parser("zig")
 
     tree = parser.parse(source_bytes)
     source = ByteSlicedSource(source_bytes)
@@ -9748,10 +9748,9 @@ def _parse_powershell_symbols(source_bytes: bytes, filename: str) -> list[Symbol
       class_statement > simple_name, class_method_definition > simple_name
       enum_statement > simple_name
     """
-    try:
-        parser = get_parser("powershell")
-    except Exception:
-        return []
+    # A missing/broken grammar propagates (like fsharp/clojure/elisp/nim/tcl/
+    # dlang) so index_folder records "Failed to parse" instead of an empty file.
+    parser = get_parser("powershell")
 
     tree = parser.parse(source_bytes)
     source = ByteSlicedSource(source_bytes)
@@ -9858,10 +9857,9 @@ def _parse_apex_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
       interface_declaration > identifier, enum_declaration > identifier
       trigger_declaration > identifier
     """
-    try:
-        parser = get_parser("apex")
-    except Exception:
-        return []
+    # A missing/broken grammar propagates (like fsharp/clojure/elisp/nim/tcl/
+    # dlang) so index_folder records "Failed to parse" instead of an empty file.
+    parser = get_parser("apex")
 
     tree = parser.parse(source_bytes)
     source = ByteSlicedSource(source_bytes)
@@ -9962,10 +9960,9 @@ def _parse_ocaml_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
       module_definition > module_binding > module_name (for modules)
       class_definition > class_binding > class_name (for classes)
     """
-    try:
-        parser = get_parser("ocaml")
-    except Exception:
-        return []
+    # A missing/broken grammar propagates (like fsharp/clojure/elisp/nim/tcl/
+    # dlang) so index_folder records "Failed to parse" instead of an empty file.
+    parser = get_parser("ocaml")
 
     tree = parser.parse(source_bytes)
     source = ByteSlicedSource(source_bytes)

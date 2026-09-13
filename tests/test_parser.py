@@ -111,7 +111,8 @@ def test_lua_dot_method():
     symbols = parse_file(LUA_SOURCE, "addon.lua", "lua")
     sym = next(s for s in symbols if s.qualified_name == "MyAddon.OnLoad")
     assert sym.kind == "method"
-    assert sym.parent == "MyAddon"
+    # the table is not a symbol; Symbol.parent is an ID or None, never a bare name
+    assert sym.parent is None
     assert sym.name == "OnLoad"
 
 
@@ -119,7 +120,7 @@ def test_lua_colon_method():
     symbols = parse_file(LUA_SOURCE, "addon.lua", "lua")
     sym = next(s for s in symbols if s.qualified_name == "MyAddon:OnCombatLogEvent")
     assert sym.kind == "method"
-    assert sym.parent == "MyAddon"
+    assert sym.parent is None
     assert "Handle combat log event" in sym.docstring
 
 

@@ -56,7 +56,8 @@ def test_luau_module_method():
     assert new_fn is not None
     assert new_fn.kind == "method"
     assert new_fn.qualified_name == "RaidService.new"
-    assert new_fn.parent == "RaidService"
+    # the table is not a symbol; Symbol.parent is an ID or None, never a bare name
+    assert new_fn.parent is None
 
 
 def test_luau_oop_method():
@@ -65,7 +66,7 @@ def test_luau_oop_method():
     assert start is not None
     assert start.kind == "method"
     assert start.qualified_name == "RaidService:Start"
-    assert start.parent == "RaidService"
+    assert start.parent is None
 
 
 def test_luau_local_function():
