@@ -1,0 +1,46 @@
+{
+ "type": "CLEAR",
+ "commit": "729121a2a109f10c218d4935e42dab5f76ec8632",
+ "when": "20260913-151913",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "12c9f629bd9c35d0c0da214ed8620bfa9a6430e05733916f9e9766f75f2ea75a",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-151840",
+   "artifact": ".adversary\\reviews\\gate_20260913-151840.md"
+  },
+  "src/jcodemunch_mcp/handoff.py": {
+   "sha": "508fa7d3dc02aa1e883f149a39226ff467900a6b8eec13cda1ba7c6301fd133d",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-151840",
+   "artifact": ".adversary\\reviews\\gate_20260913-151840.md"
+  },
+  "src/jcodemunch_mcp/server.py": {
+   "sha": "3c092e8bfaa63313ff94324d91e66f2d2254bbd46ee2904f0509a02f4d5033d3",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-151840",
+   "artifact": ".adversary\\reviews\\gate_20260913-151840.md"
+  },
+  "src/jcodemunch_mcp/storage/token_tracker.py": {
+   "sha": "d674ead27668cd9f647da9c3fa99df03d85909915d65688866ac26bacd892e9b",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-151840",
+   "artifact": ".adversary\\reviews\\gate_20260913-151840.md"
+  },
+  "tests/test_handoff_reaudit.py": {
+   "sha": "ce970c4aefd35dabc2ee1a69b15fedf9944b11696f1dd01aed423dad2a716362",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-151840",
+   "artifact": ".adversary\\reviews\\gate_20260913-151840.md"
+  },
+  "tests/test_v1_108_162.py": {
+   "sha": "3939262defd546b8c43dbe5cf8f92cb930dc166512ea7dc96b9e218a6f5f2e4a",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-151840",
+   "artifact": ".adversary\\reviews\\gate_20260913-151840.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-151840.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 45689, 'completion_tokens': 37841, 'total_tokens': 83530, 'cost': 0.02577385, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.02577385, 'upstream_inference_prompt_cost': 0.00685335, 'upstream_inference_completions_cost': 0.0189205}, 'completion_tokens_details': {'reasoning_tokens': 36709, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/handoff.py', 'src/jcodemunch_mcp/server.py', 'src/jcodemunch_mcp/storage/token_tracker.py', 'tests/test_handoff_reaudit.py', 'tests/test_v1_108_162.py']\n\n## Verification of the change's claims against the provided bytes\n\n**Fix 1 \u2014 repo-scoped served record.** Traced the full producer\u2192consumer path:\n\n- `_State.note_served(ids, repo)`: repo recorded only when truthy; eviction (`popitem(last=False)` on cap) pops the evicted id from `_served_repos`, so the side map cannot outlive `_yield_served` or leak (verified the eviction arithmetic in `test_repo_scope_survives_eviction`: 1 + 5000 inserts \u2192 exactly one eviction, of `src/x.py::f#function`; its re-insert under `beta/two` evicts `m0` and correctly leaves `served_symbol_ids(repo=\"alpha/one\")` empty). An id recorded with no repo is excluded from every scoped query \u2014 fail-closed as claimed.\n- `served_symbol_ids(repo=None)` keeps the unscoped snapshot, so the yield block, `note_edited_files`, and `note_fetched` (all of which iterate `_yield_served` directly) are untouched.\n- Both server call sites of `note_served` (search_symbols, get_ranked_context hooks) and the single `served_symbol_ids` consumer (finalize dispatch) now pass `_served_repo_key(...)`, and all three derive the key from the same env `storage_path` in the same `_call_tool_impl` frame \u2014 producer and consumer agree for identical repo strings. The parenthesization of the generator arguments is syntactically required and correct. `_served_repo_key`'s blanket `except Exception` degrades to the raw string on any resolution failure \u2014 consistently on both sides, so scoping degrades to raw-string matching rather than breaking.\n- `finalize_handoff(served_ids=...)` itself is untouched; explicit sets remain caller assertions, so `TestSessionRecord` and the direct-call tests are unaffected. The one updated dispatch test is consistent: the id recorded under `owner/name` attests only the `owner/name` finalize.\n\n**Fix 2 \u2014 `_norm_file` / `_strip_dot_slash`.** Verified the character-class claim is real: `\".github/ci.py\".lstrip(\"./\")` \u2192 `\"github/ci.py\"` and `\"../../src/x.py\".lstrip(\"./\")` \u2192 `\"src/x.py\"`, both of which previously matched served files via the broadening. The new literal-prefix loop preserves `./`/`.\\` stripping (incl. repeated and `.\\` forms) and preserves `.github/...` and `../...` verbatim; every previously-attesting legitimate shape (`./src/x.py`, `././x.py`) still normalizes identically. Malformed shapes (`//x`, `.//x`) now fail closed, which is the intended direction. The twin in `note_edited_files` is fixed on both sides of its match via `_strip_dot_slash`; no unfixed twin remains in the staged files.\n\n**Fix 3 \u2014 `note_absence` re-insert.** Pop-then-insert under `_lock` is atomic and moves a re-confirmed ref to the eviction tail; walked the cap math in `test_reconfirmed_absence_survives_the_cap` (1 + 499 fillers = 500, re-confirm keeps len at 500 with the ref at the tail, the 501st insert evicts `filler0` from the front) \u2014 the assertions match the implementation exactly. Overwrite semantics (same ref, newest record wins) are unchanged.\n\n**Manifest.** The new row is the canonical shape (absolute key, `rel`, `modes` table, full sha256), handoff.py had no prior row, no wrapper, JSON brace structure valid (the `},` added to close the assemble_task_context entry balances the appended entry and the pre-existing root close; the missing trailing newline is pre-existing). The token_tracker/server rows keeping their audited shas with postscripts in the .md records is the disclosed mechanism and does not fragment or duplicate any record.\n\n**Tests.** All seven reaudit tests are consistent with the implementation as written (I traced the 500-cap eviction order, the 5000-cap eviction with repo cleanup, the scoped/unscoped filter semantics, and both dispatcher wirings \u2014 the monkeypatches target module attributes that the dispatcher resolves at call time). The `test_v1_108_162` update is the correct consequence of the new contract, and the direct-`finalize_handoff` callers are unaffected because explicit `served_ids` bypass the scoped record.\n\n## Residual note (non-blocking, not a defect introduced by this change)\n\n`_served_repo_key` canonicalizes against the env `CODE_INDEX_PATH` rather than the call's declared `storage_path` (which `_declared_storage_path` extracts 20 lines below for `note_delivered`). For owner/name repos \u2014 the dominant form \u2014 the split is storage-independent and this is moot; only a bare-name repo searched against a per-call storage_path that differs from the env store, with the same bare name registered in both stores, can mis-key the record. Every sub-case I could construct is either fail-closed (refusal) or strictly narrower than the pre-change behavior, where *any* id attested *any* repo, so this is a residual gap in the hardening, not a regression \u2014 worth a follow-up if bare names and multi-store are live configurations.\n\nVERDICT: CLEAR"
+ }
+}
