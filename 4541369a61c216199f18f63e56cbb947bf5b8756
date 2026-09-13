@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "4541369a61c216199f18f63e56cbb947bf5b8756",
+ "when": "20260913-175530",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "3668a5291d06e0927648d2c12eaad9803a5c2a75be37ee67ada9a8785fa49b49",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-175456",
+   "artifact": ".adversary\\reviews\\gate_20260913-175456.md"
+  },
+  "src/jcodemunch_mcp/storage/embedding_store.py": {
+   "sha": "8db4d2351b23a5e2f0989e66b481b0c7358c4fc1936de9ea3e62d2290b0fa797",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-175456",
+   "artifact": ".adversary\\reviews\\gate_20260913-175456.md"
+  },
+  "tests/test_embedding_store_reaudit.py": {
+   "sha": "7b5e8fbb91aff3dd9cd3483739c8df8486389513a856d4e72f3e34acc4b6243e",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-175456",
+   "artifact": ".adversary\\reviews\\gate_20260913-175456.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-175456.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 17711, 'completion_tokens': 7038, 'total_tokens': 24749, 'cost': 0.00462556185, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.00462556185, 'upstream_inference_prompt_cost': 0.00198983085, 'upstream_inference_completions_cost': 0.002635731}, 'completion_tokens_details': {'reasoning_tokens': 6178, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/storage/embedding_store.py', 'tests/test_embedding_store_reaudit.py']\n\n## Adversarial review \u2014 embedding_store `delete_many` chunking\n\n**What I verified against the staged bytes:**\n\n1. **Chunk math vs. the limit.** `_GET_MANY_CHUNK = 900` (file header, unchanged). Each per-chunk `IN (...)` binds at most 900 parameters \u2014 under both the legacy 999 floor and the modern 32,766 default. `n = limit + 1000` in the test yields 38 chunks on this build (limit+1000)/900; every chunk is bounded. `placeholders = \",\".join(\"?\" * len(chunk))` produces `?,?,...` correctly, and `chunk` is passed as the parameter sequence. No path binds more than 900 variables.\n\n2. **Transactionality preserved.** `BEGIN` wraps the whole loop; a mid-loop failure (e.g. disk error on chunk 20 of 38) hits the `except`, `ROLLBACK` undoes the earlier chunks, re-raises, `finally` closes. `_invalidate_matrix()` still fires exactly once and only after `COMMIT` \u2014 no window where the matrix cache survives a partial delete. Same shape as `set_many`/`clear`.\n\n3. **Dedup/blank-filter semantics.** `dict.fromkeys` preserves order and dedupes; `IN` is idempotent under duplicates, so deletion scope is unchanged. Blank-filtering (`if s`) matches what `get_many` in the same file already does; the only behavioral delta \u2014 an all-blank list is now a no-op instead of a `DELETE ... IN (\"\")` that can match nothing \u2014 is stated in the docstring and covered by the control test. `symbol_ids or ()` keeps the old `delete_many(None)` \u2192 no-op contract. Non-string/None entries that previously bound as never-matching NULLs are now skipped; same effective result.\n\n4. **Tests are honest.** The limit test reads the limit from a live connection (no hard-coded 32,766), seeds through the real `set_many` (executemany binds 2 vars/row \u2014 not itself limit-bound), asserts `count()==0` after `delete_many`. On the old bytes that call binds limit+1000 parameters and raises `OperationalError` \u2014 genuinely RED-then-GREEN. The exactness test's arithmetic checks out: dedup+blank-filter leaves `[\"a\",\"zzz-not-there\",\"c\"]`, rows `a`/`c` die, `b` survives, empty/all-blank lists are no-ops. The fixture pre-creating `meta` is harmless (none of the exercised methods touch `meta`; `_connect` only creates `symbol_embeddings`).\n\n5. **Manifest.** The new row for `embedding_store.py` is the canonical shape (absolute key, `rel`, `modes.bug`, full 64-hex sha); I confirmed no pre-existing `embedding_store.py` entry anywhere in the staged manifest (46 distinct entries, counted), the referenced `.colibri_reviews/...__bug__a4b4e088.md` is staged (`A` in name-status), the JSON splice into the tail of the file is structurally valid (matching the full staged file), and the missing trailing newline is the file's pre-existing trait, untouched.\n\n**Residual note (not a finding \u2014 unverifiable from the payload):** `tests/test_embedding_store_reaudit.py` uses `Connection.getlimit()` and `sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER`, both Python 3.11+ APIs. No `pyproject.toml`/CI config is in the staged set, so I cannot establish the project's Python floor; if the supported floor is \u22653.11 (consistent with the reported full-suite run of 8,074 passing), this is moot. Flagging for awareness only.\n\nThe rebuttal's deferred MEDIUM (no production caller wires `delete_many` after incremental reindex) is explicitly out of this diff's scope, is recorded as deferred, and nothing in the change pretends otherwise \u2014 not re-raised.\n\nVERDICT: CLEAR"
+ }
+}
