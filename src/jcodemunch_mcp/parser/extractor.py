@@ -8,6 +8,7 @@ from tree_sitter_language_pack import get_parser
 
 from .astro_shared import mask_html_comments_keep_offsets, split_astro_frontmatter
 from .symbols import Symbol, make_symbol_id, compute_content_hash
+from .text_offsets import CharToByte
 from .languages import LanguageSpec, LANGUAGE_REGISTRY, template_underlying_language
 from .template_shared import (
     TEMPLATE_ENGINES,
@@ -2918,18 +2919,21 @@ def _parse_blade_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
     """
     content = source_bytes.decode("utf-8", errors="replace")
     lines = content.splitlines()
+    # The regexes below index the DECODED str; Symbol.byte_offset is a byte
+    # offset into the file, so every stored position goes through to_byte.
+    to_byte = CharToByte(content)
 
     line_start_offsets: list[int] = []
     offset = 0
     for line in lines:
         line_start_offsets.append(offset)
-        offset += len(line.encode("utf-8")) + 1
+        offset += len(line) + 1  # character units, like the regex positions
 
-    def byte_to_line(byte_pos: int) -> int:
+    def char_to_line(char_pos: int) -> int:
         lo, hi = 0, len(line_start_offsets) - 1
         while lo < hi:
             mid = (lo + hi + 1) // 2
-            if line_start_offsets[mid] <= byte_pos:
+            if line_start_offsets[mid] <= char_pos:
                 lo = mid
             else:
                 hi = mid - 1
@@ -2946,7 +2950,7 @@ def _parse_blade_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
                 continue
             seen.add(key)
 
-            line_no = byte_to_line(m.start())
+            line_no = char_to_line(m.start())
             directive_text = m.group(0)
             sym_bytes = directive_text.encode("utf-8")
             symbols.append(Symbol(
@@ -2961,7 +2965,7 @@ def _parse_blade_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
                 parent=None,
                 line=line_no,
                 end_line=line_no,
-                byte_offset=m.start(),
+                byte_offset=to_byte(m.start()),
                 byte_length=len(sym_bytes),
                 content_hash=compute_content_hash(sym_bytes),
             ))
@@ -3081,19 +3085,22 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
     """
     content = source_bytes.decode("utf-8", errors="replace")
     lines = content.splitlines()
+    # The regexes below index the DECODED str; Symbol.byte_offset is a byte
+    # offset into the file, so every stored position goes through to_byte.
+    to_byte = CharToByte(content)
 
     # Build line offset table
     line_start_offsets: list[int] = []
     offset = 0
     for line in lines:
         line_start_offsets.append(offset)
-        offset += len(line.encode("utf-8")) + 1
+        offset += len(line) + 1  # character units, like the regex positions
 
-    def byte_to_line(byte_pos: int) -> int:
+    def char_to_line(char_pos: int) -> int:
         lo, hi = 0, len(line_start_offsets) - 1
         while lo < hi:
             mid = (lo + hi + 1) // 2
-            if line_start_offsets[mid] <= byte_pos:
+            if line_start_offsets[mid] <= char_pos:
                 lo = mid
             else:
                 hi = mid - 1
@@ -3116,7 +3123,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
 
     # Emit object symbols
     for name, kind, start, end, _objtype in objects:
-        line_no = byte_to_line(start)
+        line_no = char_to_line(start)
         sig_end = content.find("\n", start)
         if sig_end == -1:
             sig_end = len(content)
@@ -3134,7 +3141,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=None,
             line=line_no,
             end_line=line_no,
-            byte_offset=start,
+            byte_offset=to_byte(start),
             byte_length=len(sym_bytes),
             content_hash=compute_content_hash(sym_bytes),
         ))
@@ -3154,7 +3161,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
 
         Checks for /// XML doc comments first, then falls back to // inline comments.
         """
-        line_idx = byte_to_line(pos) - 1  # 0-indexed
+        line_idx = char_to_line(pos) - 1  # 0-indexed
         # First pass: look for /// XML doc comments
         doc_lines: list[str] = []
         idx = line_idx - 1
@@ -3189,7 +3196,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
 
     def _extract_al_decorators(pos: int) -> list[str]:
         """Extract [Attribute(...)] lines preceding a byte position."""
-        line_idx = byte_to_line(pos) - 1  # 0-indexed
+        line_idx = char_to_line(pos) - 1  # 0-indexed
         attrs: list[str] = []
         idx = line_idx - 1
         while idx >= 0:
@@ -3229,7 +3236,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
         docstring = _extract_al_docstring(m.start())
         decorators = _extract_al_decorators(m.start())
 
-        line_no = byte_to_line(m.start())
+        line_no = char_to_line(m.start())
         sym_bytes = signature.encode("utf-8")
         symbols.append(Symbol(
             id=make_symbol_id(filename, qualified_name, "method"),
@@ -3244,7 +3251,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=parent_id,
             line=line_no,
             end_line=line_no,
-            byte_offset=m.start(),
+            byte_offset=to_byte(m.start()),
             byte_length=len(sym_bytes),
             content_hash=compute_content_hash(sym_bytes),
         ))
@@ -3258,7 +3265,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
         qualified_name = f"{parent_name}.{name}" if parent_name else name
 
         signature = f"trigger {name}()"
-        line_no = byte_to_line(m.start())
+        line_no = char_to_line(m.start())
         sym_bytes = signature.encode("utf-8")
         symbols.append(Symbol(
             id=make_symbol_id(filename, qualified_name, "method"),
@@ -3272,7 +3279,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=parent_id,
             line=line_no,
             end_line=line_no,
-            byte_offset=m.start(),
+            byte_offset=to_byte(m.start()),
             byte_length=len(sym_bytes),
             content_hash=compute_content_hash(sym_bytes),
         ))
@@ -3293,7 +3300,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
         qualified_name = f"{parent_name}.{name}"
 
         signature = f"field({m.group('id')}; {name}; {field_type})"
-        line_no = byte_to_line(m.start())
+        line_no = char_to_line(m.start())
         sym_bytes = signature.encode("utf-8")
         symbols.append(Symbol(
             id=make_symbol_id(filename, qualified_name, "constant"),
@@ -3307,7 +3314,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=parent_id,
             line=line_no,
             end_line=line_no,
-            byte_offset=m.start(),
+            byte_offset=to_byte(m.start()),
             byte_length=len(sym_bytes),
             content_hash=compute_content_hash(sym_bytes),
         ))
@@ -3325,7 +3332,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             continue
         qualified_name = f"{parent_name}.{name}"
         signature = f"value({m.group('id')}; {name})"
-        line_no = byte_to_line(m.start())
+        line_no = char_to_line(m.start())
         sym_bytes = signature.encode("utf-8")
         symbols.append(Symbol(
             id=make_symbol_id(filename, qualified_name, "constant"),
@@ -3339,7 +3346,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=parent_id,
             line=line_no,
             end_line=line_no,
-            byte_offset=m.start(),
+            byte_offset=to_byte(m.start()),
             byte_length=len(sym_bytes),
             content_hash=compute_content_hash(sym_bytes),
         ))
@@ -3357,7 +3364,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             continue
         qualified_name = f"{parent_name}.{name}"
         signature = f"action({name})"
-        line_no = byte_to_line(m.start())
+        line_no = char_to_line(m.start())
         sym_bytes = signature.encode("utf-8")
         symbols.append(Symbol(
             id=make_symbol_id(filename, qualified_name, "function"),
@@ -3371,7 +3378,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=parent_id,
             line=line_no,
             end_line=line_no,
-            byte_offset=m.start(),
+            byte_offset=to_byte(m.start()),
             byte_length=len(sym_bytes),
             content_hash=compute_content_hash(sym_bytes),
         ))
@@ -3390,7 +3397,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
         columns = m.group("columns").strip()
         qualified_name = f"{parent_name}.{name}"
         signature = f"key({name}; {columns})"
-        line_no = byte_to_line(m.start())
+        line_no = char_to_line(m.start())
         sym_bytes = signature.encode("utf-8")
         symbols.append(Symbol(
             id=make_symbol_id(filename, qualified_name, "constant"),
@@ -3404,7 +3411,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=parent_id,
             line=line_no,
             end_line=line_no,
-            byte_offset=m.start(),
+            byte_offset=to_byte(m.start()),
             byte_length=len(sym_bytes),
             content_hash=compute_content_hash(sym_bytes),
         ))
@@ -3423,7 +3430,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
         source = m.group("source").strip()
         qualified_name = f"{parent_name}.{name}"
         signature = f"column({name}; {source})"
-        line_no = byte_to_line(m.start())
+        line_no = char_to_line(m.start())
         sym_bytes = signature.encode("utf-8")
         symbols.append(Symbol(
             id=make_symbol_id(filename, qualified_name, "constant"),
@@ -3437,7 +3444,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=parent_id,
             line=line_no,
             end_line=line_no,
-            byte_offset=m.start(),
+            byte_offset=to_byte(m.start()),
             byte_length=len(sym_bytes),
             content_hash=compute_content_hash(sym_bytes),
         ))
@@ -3456,7 +3463,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
         fields = m.group("fields").strip()
         qualified_name = f"{parent_name}.{name}"
         signature = f"fieldgroup({name}; {fields})"
-        line_no = byte_to_line(m.start())
+        line_no = char_to_line(m.start())
         sym_bytes = signature.encode("utf-8")
         symbols.append(Symbol(
             id=make_symbol_id(filename, qualified_name, "constant"),
@@ -3470,7 +3477,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=parent_id,
             line=line_no,
             end_line=line_no,
-            byte_offset=m.start(),
+            byte_offset=to_byte(m.start()),
             byte_length=len(sym_bytes),
             content_hash=compute_content_hash(sym_bytes),
         ))
@@ -3489,7 +3496,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
         source = m.group("source").strip()
         qualified_name = f"{parent_name}.{name}"
         signature = f"dataitem({name}; {source})"
-        line_no = byte_to_line(m.start())
+        line_no = char_to_line(m.start())
         sym_bytes = signature.encode("utf-8")
         symbols.append(Symbol(
             id=make_symbol_id(filename, qualified_name, "type"),
@@ -3503,7 +3510,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=parent_id,
             line=line_no,
             end_line=line_no,
-            byte_offset=m.start(),
+            byte_offset=to_byte(m.start()),
             byte_length=len(sym_bytes),
             content_hash=compute_content_hash(sym_bytes),
         ))
@@ -3526,7 +3533,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             signature = f"{elemtype}({name}; {source.strip()})"
         else:
             signature = f"{elemtype}({name})"
-        line_no = byte_to_line(m.start())
+        line_no = char_to_line(m.start())
         sym_bytes = signature.encode("utf-8")
         symbols.append(Symbol(
             id=make_symbol_id(filename, qualified_name, "type"),
@@ -3540,7 +3547,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=parent_id,
             line=line_no,
             end_line=line_no,
-            byte_offset=m.start(),
+            byte_offset=to_byte(m.start()),
             byte_length=len(sym_bytes),
             content_hash=compute_content_hash(sym_bytes),
         ))
@@ -3559,7 +3566,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
         params = m.group("params").strip()
         qualified_name = f"{parent_name}.{name}"
         signature = f"event {name}({params})"
-        line_no = byte_to_line(m.start())
+        line_no = char_to_line(m.start())
         sym_bytes = signature.encode("utf-8")
         symbols.append(Symbol(
             id=make_symbol_id(filename, qualified_name, "method"),
@@ -3573,7 +3580,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=parent_id,
             line=line_no,
             end_line=line_no,
-            byte_offset=m.start(),
+            byte_offset=to_byte(m.start()),
             byte_length=len(sym_bytes),
             content_hash=compute_content_hash(sym_bytes),
         ))
@@ -3591,13 +3598,13 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
         if parent_objtype not in _AL_PAGE_FIELD_PARENTS:
             continue
         # Skip if this position was already matched by the table field regex (has numeric ID)
-        line_text = lines[byte_to_line(m.start()) - 1] if byte_to_line(m.start()) <= len(lines) else ""
+        line_text = lines[char_to_line(m.start()) - 1] if char_to_line(m.start()) <= len(lines) else ""
         if _AL_FIELD_RE.search(line_text):
             continue
         source = m.group("source").strip()
         qualified_name = f"{parent_name}.{name}"
         signature = f"field({name}; {source})"
-        line_no = byte_to_line(m.start())
+        line_no = char_to_line(m.start())
         sym_bytes = signature.encode("utf-8")
         symbols.append(Symbol(
             id=make_symbol_id(filename, qualified_name, "constant"),
@@ -3611,7 +3618,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=parent_id,
             line=line_no,
             end_line=line_no,
-            byte_offset=m.start(),
+            byte_offset=to_byte(m.start()),
             byte_length=len(sym_bytes),
             content_hash=compute_content_hash(sym_bytes),
         ))
@@ -3633,9 +3640,11 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             if vm:
                 vname = vm.group("name")
                 vtype = vm.group("type").strip()
-                # Find parent object for this line
-                line_byte = line_start_offsets[i] if i < len(line_start_offsets) else 0
-                parent_info = _find_parent(line_byte)
+                # Find parent object for this line. The table is in character
+                # units (like the object ranges _find_parent compares against);
+                # the stored byte_offset is converted below.
+                line_char = line_start_offsets[i] if i < len(line_start_offsets) else 0
+                parent_info = _find_parent(line_char)
                 parent_name = parent_info[0] if parent_info else None
                 parent_id = parent_info[1] if parent_info else None
                 qualified_name = f"{parent_name}.{vname}" if parent_name else vname
@@ -3653,7 +3662,7 @@ def _parse_al_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
                     parent=parent_id,
                     line=i + 1,
                     end_line=i + 1,
-                    byte_offset=line_byte,
+                    byte_offset=to_byte(line_char),
                     byte_length=len(sym_bytes),
                     content_hash=compute_content_hash(sym_bytes),
                 ))
@@ -4431,13 +4440,16 @@ def _parse_ejs_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
     """
     content = source_bytes.decode("utf-8", errors="replace")
     lines = content.splitlines()
+    # The regexes below index the DECODED str; Symbol.byte_offset is a byte
+    # offset into the file, so every stored position goes through to_byte.
+    to_byte = CharToByte(content)
 
-    # Build a byte-offset → line-number lookup
+    # Build a char-offset → line-number lookup
     line_starts: list[int] = []
     offset = 0
     for line in lines:
         line_starts.append(offset)
-        offset += len(line.encode("utf-8")) + 1  # +1 for \n
+        offset += len(line) + 1  # +1 for \n; character units, like the regex positions
 
     def offset_to_line(byte_pos: int) -> int:
         lo, hi = 0, len(line_starts) - 1
@@ -4475,7 +4487,8 @@ def _parse_ejs_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
     # Extract JS functions from scriptlet blocks
     for scriptlet_match in _EJS_SCRIPTLET_RE.finditer(content):
         scriptlet_text = scriptlet_match.group(1)
-        scriptlet_start = scriptlet_match.start()
+        # func_match positions are relative to the INNER group, not to "<%".
+        scriptlet_start = scriptlet_match.start(1)
         for func_match in _EJS_FUNC_RE.finditer(scriptlet_text):
             name = func_match.group(1)
             params = func_match.group(2).strip()
@@ -4495,7 +4508,7 @@ def _parse_ejs_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
                 parent=None,
                 line=line_no,
                 end_line=line_no,
-                byte_offset=byte_pos,
+                byte_offset=to_byte(byte_pos),
                 byte_length=len(chunk),
                 content_hash=compute_content_hash(chunk),
             ))
@@ -4522,7 +4535,7 @@ def _parse_ejs_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=None,
             line=line_no,
             end_line=line_no,
-            byte_offset=inc_match.start(),
+            byte_offset=to_byte(inc_match.start()),
             byte_length=len(chunk),
             content_hash=compute_content_hash(chunk),
         ))
@@ -4594,6 +4607,7 @@ def _parse_razor_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
 
     content = source_bytes.decode("utf-8", errors="replace")
     view_name = _Path(filename).stem
+    to_byte = CharToByte(content)  # regex positions are str indexes; byte_offset is not
     total_lines = content.count("\n") + 1
     symbols: list[Symbol] = []
 
@@ -4673,7 +4687,7 @@ def _parse_razor_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=view_symbol.id,
             line=line_no,
             end_line=line_no,
-            byte_offset=match.start(),
+            byte_offset=to_byte(match.start()),
             byte_length=len(snippet),
             content_hash=compute_content_hash(snippet),
         ))
@@ -4704,7 +4718,7 @@ def _parse_razor_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
                     parent=view_symbol.id,
                     line=line_no,
                     end_line=line_no,
-                    byte_offset=script_match.start() + src_match.start(),
+                    byte_offset=to_byte(script_match.start(1) + src_match.start()),
                     byte_length=len(snippet),
                     content_hash=compute_content_hash(snippet),
                 ))
@@ -4717,7 +4731,7 @@ def _parse_razor_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
                 symbols.append(
                     _rewrap_symbol(
                         js_sym,
-                        block_offset=body_start,
+                        block_offset=to_byte(body_start),
                         line_offset_zero_based=body_line_offset,
                         block_length=len(body.encode("utf-8")),
                         parent=view_symbol,
@@ -4744,7 +4758,7 @@ def _parse_razor_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=view_symbol.id,
             line=line_no,
             end_line=_line_for_offset(style_match.end()),
-            byte_offset=style_match.start(),
+            byte_offset=to_byte(style_match.start()),
             byte_length=len(snippet),
             content_hash=compute_content_hash(snippet),
         ))
@@ -4763,7 +4777,7 @@ def _parse_razor_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
         wrapped = f"{wrapper_prefix}{body}{wrapper_suffix}"
         csharp_symbols = parse_file(wrapped, f"{filename}#razor.cs", "csharp")
         body_line_offset = _line_for_offset(body_start) - 2
-        body_offset = body_start - len(wrapper_prefix.encode("utf-8"))
+        body_offset = to_byte(body_start) - len(wrapper_prefix.encode("utf-8"))
         body_length = len(body.encode("utf-8"))
 
         for csharp_sym in csharp_symbols:
@@ -4796,7 +4810,7 @@ def _parse_razor_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=view_symbol.id,
             line=line_no,
             end_line=line_no,
-            byte_offset=page_match.start(),
+            byte_offset=to_byte(page_match.start()),
             byte_length=len(snippet),
             content_hash=compute_content_hash(snippet),
         ))
@@ -4818,7 +4832,7 @@ def _parse_razor_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=view_symbol.id,
             line=line_no,
             end_line=line_no,
-            byte_offset=inject_match.start(),
+            byte_offset=to_byte(inject_match.start()),
             byte_length=len(snippet),
             content_hash=compute_content_hash(snippet),
         ))
@@ -4896,6 +4910,12 @@ def _parse_astro_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
     raw_content = source_bytes.decode("utf-8", errors="replace")
     frontmatter, template_body, fm_start_line, template_start_line = split_astro_frontmatter(raw_content)
     content = raw_content[1:] if raw_content.startswith("\ufeff") else raw_content
+    _bom_bytes = 3 if raw_content.startswith("\ufeff") else 0
+    _to_byte = CharToByte(content)
+
+    def to_byte(char_pos: int) -> int:
+        """Byte offset in the FILE of a str index into `content` (BOM included)."""
+        return _bom_bytes + _to_byte(char_pos)
     component_name = _Path(filename).stem
     total_lines = content.count("\n") + 1
     symbols: list[Symbol] = []
@@ -4972,7 +4992,7 @@ def _parse_astro_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
         for sym in ts_symbols:
             symbols.append(_rewrap_symbol(
                 sym,
-                block_offset=fm_start_offset,
+                block_offset=to_byte(fm_start_offset),
                 line_offset_zero_based=fm_line_off,
                 block_length=len(fm_bytes),
                 parent=component_symbol,
@@ -5002,7 +5022,7 @@ def _parse_astro_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             parent=component_symbol.id,
             line=line_no,
             end_line=line_no,
-            byte_offset=absolute_offset,
+            byte_offset=to_byte(absolute_offset),
             byte_length=len(snippet),
             content_hash=compute_content_hash(snippet),
         ))
@@ -5027,7 +5047,7 @@ def _parse_astro_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
                 signature=f'<script src="{src_name}">',
                 line=_line_for_offset(script_match.start()),
                 end_line=_line_for_offset(script_match.end()),
-                byte_offset=script_match.start(),
+                byte_offset=to_byte(script_match.start()),
                 byte_length=len(snippet),
                 content_hash=compute_content_hash(snippet),
                 parent=component_symbol.id,
@@ -5047,7 +5067,7 @@ def _parse_astro_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
         for sym in script_symbols:
             symbols.append(_rewrap_symbol(
                 sym,
-                block_offset=body_start,
+                block_offset=to_byte(body_start),
                 line_offset_zero_based=line_off,
                 block_length=len(body_bytes),
                 parent=component_symbol,
@@ -5069,7 +5089,7 @@ def _parse_astro_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
             signature=f"<style> at line {line_no}",
             line=line_no,
             end_line=_line_for_offset(style_match.end()),
-            byte_offset=style_match.start(),
+            byte_offset=to_byte(style_match.start()),
             byte_length=len(snippet),
             content_hash=compute_content_hash(snippet),
             parent=component_symbol.id,
