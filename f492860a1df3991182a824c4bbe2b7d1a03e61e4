@@ -1,0 +1,34 @@
+{
+ "type": "CLEAR",
+ "commit": "f492860a1df3991182a824c4bbe2b7d1a03e61e4",
+ "when": "20260913-153705",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "603a8bab1d4a7c9b2e4ba54872f34edf48a5221db2def0751e51a83ab1b78693",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-153456",
+   "artifact": ".adversary\\reviews\\gate_20260913-153456.md"
+  },
+  "src/jcodemunch_mcp/tools/render_diagram.py": {
+   "sha": "00dccfe4a62c75aeb4d25cbddd772c5766c09ca442b30e54de10639303345708",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-153456",
+   "artifact": ".adversary\\reviews\\gate_20260913-153456.md"
+  },
+  "tests/test_render_diagram.py": {
+   "sha": "75c50e63312798545ff4f621ff57fd285aaf5db5d32acd6f19011d2c4c1bba62",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-153456",
+   "artifact": ".adversary\\reviews\\gate_20260913-153456.md"
+  },
+  "tests/test_render_diagram_reaudit.py": {
+   "sha": "8234964dfd1acacc95b03c51ecf29ec1bd541701c04caa221bdf17632c60099d",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-153456",
+   "artifact": ".adversary\\reviews\\gate_20260913-153456.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-153456.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 30263, 'completion_tokens': 24943, 'total_tokens': 55206, 'cost': 0.01701095, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.01701095, 'upstream_inference_prompt_cost': 0.00453945, 'upstream_inference_completions_cost': 0.0124715}, 'completion_tokens_details': {'reasoning_tokens': 23958, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/tools/render_diagram.py', 'tests/test_render_diagram.py', 'tests/test_render_diagram_reaudit.py']\n\nAdversarial review of the render_diagram tranche. I verified every claim against the staged bytes rather than the author's summary.\n\n**Fix 1 \u2014 `_sanitize_label` newline folding.** Order is `\\r\\n` \u2192 `\\r` \u2192 `\\n`, each to a space, before the quote/angle escapes; `\\r\\n` folds to one space, lone `\\r`/`\\n` each to one. Every renderer routes labels through this single function (call_hierarchy names/subgraph labels, signal-chain participant labels and note text, tectonic/cycle/impact/blast labels \u2014 all confirmed in the full file), and ids go through `_UNSAFE_RE` which already flattens `\\n` to `_`. The previously-executing injection (`evil\\n  style nd0 ...` landing as its own statement) is now inert inside the quoted label; the reaudit test's exact-string assertion (`\"evil   style nd0 fill:#000000   x\"`, three spaces at each fold point) matches the actual fold arithmetic. No call site passes anything that relied on newlines surviving; legends are not routed through the sanitizer and are unaffected. The rebuttal's refutation of the click/href XSS escalation holds \u2014 quote substitution breaks href shaping and the viewer consumes a `.mmd` file, not HTML.\n\n**Fix 2 \u2014 unknown chain kinds.** `ordered_kinds = list(known_kinds) + [k for k in by_kind if k not in known_kinds]`: no duplicate kinds (the filter excludes known ones), no mutation of `by_kind` during the comprehension, `.get(kind, [])` on the defaultdict does not insert keys, and `group.sort` mutates only the fresh per-kind lists. With `chains` non-empty, at least one kind group is non-empty and `cap = min(len(group), max(3, max_chains_per_kind)) \u2265 1`, so `selected_chains` is never empty at the orphan note \u2014 the old `selected_chains[0]` IndexError is dead. The new `elif` (`Note over System`) is therefore unreachable with current code \u2014 dead defensive code, not a defect, and it mirrors the pre-existing `Note over System` pattern in the empty-chains early return, so it introduces no new Mermaid assumption. Unknown-kind gateways fall through the box loop (still fixed six kinds, unchanged) to the plain-participant loop, which declares every `seen_participants` name; messages only reference `seen_participants` names, so no undeclared-participant edges. Traced both reaudit payloads end to end: grpc+http and grpc-only both produce the asserted edges, orphan note, and `pruned_count == 0`.\n\n**Fix 3 \u2014 theme meta.** `applied_theme` is guaranteed to be a `_PALETTES` key (no KeyError); unhashable `theme` raises in `theme in _PALETTES` exactly as it did in the old `_PALETTES.get(theme, ...)` \u2014 parity, no regression. `_meta.theme` now names the applied palette, `theme_requested` appears only on mismatch. The one updated legacy test asserted the echo with an explicit \"no rationale\" comment and is correctly re-pinned; no other visible test or consumer (viewer path reads only `result[\"mermaid\"]`) depends on the old echo semantics.\n\n**Tests.** All five reaudit tests traced to GREEN on the new bytes and RED on the old bytes (theme echo, dropped grpc kinds, IndexError on all-unknown kinds + orphan_pct, unfolded newline, statement injection). The updated `test_invalid_theme_defaults_to_flow` matches the implementation exactly.\n\n**Manifest.** One new row for a file with no prior entry; absolute key, `rel`, `modes.bug`, full sha256, output path matching the staged artifact filename (`...__bug__9e0a155a.md`, prefix matches the sha), 36 total entries, valid JSON structure with correct brace nesting at the append point. Canonical shape per doctrine \u2014 no finding.\n\nResidual observations that do not rise to defects: the orphan-note anchor can reference an unknown-kind gateway that was never declared as a participant if `gateway_name` is absent from every `symbols` list \u2014 but the identical `.get('gateway_name', 'System')` fallback pattern predates this change and the empty-chains branch already emits a note over a never-declared `System`, so no new assumption is introduced; and per-kind capping means total selected chains now scale with distinct kinds rather than being bounded at 18 \u2014 linear in an input the renderer already fully iterates, with the per-kind cap and budget-capped participants retained.\n\nNothing the change introduces or enables survived verification.\n\nVERDICT: CLEAR"
+ }
+}
