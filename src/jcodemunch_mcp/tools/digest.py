@@ -104,6 +104,7 @@ def compose_digest(
     max_hotspots: int = 3,
     max_dead_code: int = 3,
     storage_path: Optional[str] = None,
+    persist_state: bool = True,
 ) -> dict:
     """Compose a since-last-session briefing for a repo.
 
@@ -115,6 +116,10 @@ def compose_digest(
         max_hotspots: Cap on hotspot list.
         max_dead_code: Cap on dead-code candidates.
         storage_path: Index storage override.
+        persist_state: Record the current head as the last-seen session
+            (default). Pass False when the briefing is read as part of a
+            larger call (assemble_task_context's orientation stage) so the
+            digest tool's since-last-session delta is not consumed by it.
 
     Returns:
         Dict with:
@@ -182,10 +187,11 @@ def compose_digest(
     briefing = _render_markdown(structured)
 
     # Persist current state so the next call computes a fresh delta.
-    _write_state(state_path, {
-        "git_head": current_head,
-        "session_at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
-    })
+    if persist_state:
+        _write_state(state_path, {
+            "git_head": current_head,
+            "session_at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
+        })
 
     elapsed_ms = (time.perf_counter() - start) * 1000.0
     return {

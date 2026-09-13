@@ -185,8 +185,12 @@ def assemble_task_context(
 
     Returns:
         Dict with ``entries`` list (each attributed to a ``source_tool``),
-        ``intent_detected``, ``intent_confidence``, ``strategy_applied``,
-        ``stages_run`` list, ``anchors``, and ``_meta``.
+        ``intent_detected``, ``intent_confidence``, ``strategy_applied``
+        (the full intent recipe, so callers see what was considered),
+        ``stages_run`` (handlers that ran), ``stages_without_entries``
+        (ran but delivered nothing - budget, a failed sub-tool, or nothing
+        to say; never read an absent entry as a negative answer),
+        ``budget_exhausted``, ``anchors``, and ``_meta``.
     """
     start = time.perf_counter()
 
@@ -260,13 +264,15 @@ def assemble_task_context(
     # ── Run stages ──────────────────────────────────────────────────────
     entries: list[dict] = []
     stages_run: list[str] = []
+    stages_without_entries: list[str] = []
     total_tokens = 0
+    budget_hit = False  # a payload was refused, or a stage never ran, for budget
     repo_id = f"{owner}/{name}"
 
     def _add_entry(stage: str, tool: str, payload: dict, label: str = "",
                    tokens_est: Optional[int] = None) -> bool:
         """Append a capsule entry; return False if the budget is exhausted."""
-        nonlocal total_tokens
+        nonlocal total_tokens, budget_hit
         # Estimate token cost over the entire payload (not just signature/body)
         # — coarse but reflects the real on-wire size.
         if tokens_est is None:
@@ -278,6 +284,7 @@ def assemble_task_context(
             text_blob = serialized + (f" {label}" if label else "")
             tokens_est = _count_tokens(text_blob) or max(1, len(text_blob) // 4)
         if total_tokens + tokens_est > token_budget and entries:
+            budget_hit = True
             return False
         entry = {
             "stage": stage,
@@ -299,14 +306,19 @@ def assemble_task_context(
 
     def _stage_orientation() -> None:
         try:
-            from .digest import digest  # noqa: PLC0415
-            out = digest(repo_id, storage_path=storage_path)
+            from .digest import compose_digest  # noqa: PLC0415
+            # persist_state=False: this is a read of the briefing, not a
+            # session boundary - the digest tool's since-last-session delta
+            # must still be there when the caller asks for it.
+            out = compose_digest(repo_id, storage_path=storage_path, persist_state=False)
             if isinstance(out, dict) and "error" not in out:
+                structured = out.get("structured", {}) or {}
+                delta = structured.get("delta", {}) or {}
                 _add_entry("orientation", "digest", {
-                    "summary": out.get("summary", ""),
-                    "changed_files": out.get("changed_files", []) or [],
-                    "hotspots": out.get("hotspots", []) or [],
-                    "dead_code": out.get("dead_code", []) or [],
+                    "summary": out.get("briefing", "") or "",
+                    "changed_files": delta.get("files", []) or [],
+                    "hotspots": structured.get("hotspots", []) or [],
+                    "dead_code": structured.get("dead_code", []) or [],
                 })
         except Exception as exc:  # noqa: BLE001
             logger.debug("assemble_task_context: digest skipped: %s", exc, exc_info=True)
@@ -665,9 +677,16 @@ def assemble_task_context(
         if handler is None:
             continue
         if total_tokens >= token_budget:
+            budget_hit = True
             break
+        entries_before = len(entries)
         handler()
         stages_run.append(stage)
+        if len(entries) == entries_before:
+            # Ran, delivered nothing: budget refusal, a swallowed sub-tool
+            # failure, or genuinely nothing to say. The reader must not
+            # take an absent entry for a negative answer.
+            stages_without_entries.append(stage)
 
     # ── Optional cross-repo layer ──────────────────────────────────────
     if cross_repo:
@@ -677,17 +696,52 @@ def assemble_task_context(
             if isinstance(xr_out, dict) and "error" not in xr_out:
                 repos = xr_out.get("repos", []) or []
                 if repos and total_tokens < token_budget:
-                    _add_entry("cross_repo", "get_cross_repo_map", {
+                    delivered = _add_entry("cross_repo", "get_cross_repo_map", {
                         "depends_on": [r for r in repos if r.get("repo") == repo_id][:1]
                         + [{"repo": e.get("to_repo", ""), "package": e.get("package_name", "")}
                            for e in (xr_out.get("cross_repo_edges", []) or [])[:5]],
                     })
                     stages_run.append("cross_repo")
+                    if not delivered:
+                        stages_without_entries.append("cross_repo")
+                elif repos:
+                    budget_hit = True
         except Exception as exc:  # noqa: BLE001
             logger.debug("assemble_task_context: cross_repo skipped: %s", exc, exc_info=True)
 
-    # Token-savings ledger
-    raw_bytes = sum(int(s.get("byte_length", 0) or 0) for s in index.symbols)
+    # Token-savings ledger. The baseline is what the caller would have read
+    # without the capsule: the files the delivered entries actually reach
+    # (the anchors, and every file or indexed symbol an entry names) -
+    # never the whole indexed repository.
+    touched_files: set[str] = {s.get("file", "") for s in anchor_syms if s.get("file")}
+
+    def _collect_files(node) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "file" and isinstance(value, str) and value:
+                    touched_files.add(value)
+                elif key in ("symbol_id", "id") and isinstance(value, str) and value in sym_by_id:
+                    f = sym_by_id[value].get("file", "")
+                    if f:
+                        touched_files.add(f)
+                else:
+                    _collect_files(value)
+        elif isinstance(node, (list, tuple)):
+            for item in node:
+                _collect_files(item)
+
+    _collect_files(entries)
+    # A view built without stored file contents carries no file_sizes; the
+    # symbols' own byte_length is the floor in that case.
+    symbol_bytes_by_file: dict[str, int] = {}
+    for s in index.symbols:
+        f = s.get("file", "")
+        if f in touched_files:
+            symbol_bytes_by_file[f] = symbol_bytes_by_file.get(f, 0) + int(s.get("byte_length", 0) or 0)
+    raw_bytes = sum(
+        int(index.file_sizes.get(f, 0) or 0) or symbol_bytes_by_file.get(f, 0)
+        for f in touched_files
+    )
     response_bytes = total_tokens * 4
     tokens_saved = estimate_savings(raw_bytes, response_bytes)
     total_saved = record_savings(tokens_saved, tool_name="assemble_task_context")
@@ -701,6 +755,8 @@ def assemble_task_context(
         "intent_keywords_matched": matched_kw,
         "strategy_applied": list(_INTENT_STRATEGY[intent]),
         "stages_run": stages_run,
+        "stages_without_entries": stages_without_entries,
+        "budget_exhausted": budget_hit,
         "anchors": [s["id"] for s in anchor_syms],
         "anchors_resolved_from_task": [s["id"] for s in anchor_syms] if not symbols else [],
         "total_tokens": total_tokens,
