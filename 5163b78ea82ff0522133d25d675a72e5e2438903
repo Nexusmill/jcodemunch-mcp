@@ -1,0 +1,46 @@
+{
+ "type": "CLEAR",
+ "commit": "5163b78ea82ff0522133d25d675a72e5e2438903",
+ "when": "20260913-130402",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "c3ff41c5ac61c037e95374e9ab293dce59ca9b4d6b6a04334183725a648311b8",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-130354",
+   "artifact": ".adversary\\reviews\\gate_20260913-130354.md"
+  },
+  "src/jcodemunch_mcp/parser/extractor.py": {
+   "sha": "93805c99850975fd538cff37a6359713e9e7f3de7c24354d730e9a0869824ea9",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-130354",
+   "artifact": ".adversary\\reviews\\gate_20260913-130354.md"
+  },
+  "tests/test_extractor_reaudit.py": {
+   "sha": "d92d928ac648109704da64ead915399edfe2cf303654f64723920727c4f6624b",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-130354",
+   "artifact": ".adversary\\reviews\\gate_20260913-130354.md"
+  },
+  "tests/test_languages.py": {
+   "sha": "766feba7682663b1256296572f0a99b14c3e5b2350d2522848bf9b003424ee8d",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-130354",
+   "artifact": ".adversary\\reviews\\gate_20260913-130354.md"
+  },
+  "tests/test_luau_language.py": {
+   "sha": "51b18570ef3fa138b8b83c9b5d55759db789f2930b0cab433c4643b90079aa47",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-130354",
+   "artifact": ".adversary\\reviews\\gate_20260913-130354.md"
+  },
+  "tests/test_parser.py": {
+   "sha": "554a9ca417b0c95bc2602fcc1065737d766cfd1612833fd1a0e13cca1beeba18",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-130354",
+   "artifact": ".adversary\\reviews\\gate_20260913-130354.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-130354.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 42420, 'completion_tokens': 18376, 'total_tokens': 60796, 'cost': 0.011647699, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.011647699, 'upstream_inference_prompt_cost': 0.004765887, 'upstream_inference_completions_cost': 0.006881812}, 'completion_tokens_details': {'reasoning_tokens': 17409, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/parser/extractor.py', 'tests/test_extractor_reaudit.py', 'tests/test_languages.py', 'tests/test_luau_language.py', 'tests/test_parser.py']\n\n# Adversarial Review: extractor.py re-audit change set\n\n## What the change claims, verified against the hunks\n\n**1. Recursive \u2192 iterative `_walk_tree`.** I traced every state variable through both versions:\n- Pre-order preservation: children pushed via `reversed(node.children)`, popped LIFO \u2192 leftmost-first, identical to recursion order. All `symbols`/`calls` appends happen pre-descend in both versions, so list ordering is unchanged; the `test_walk_order_is_unchanged_by_the_iterative_walk` pin is consistent.\n- Dart `function_signature` guard: old `return` skipped node *and* subtree; new `continue` fires before the child-push, so the subtree is also never visited. Equivalent.\n- State threading (`next_parent`/`next_class_scope_depth`/`next_is_container`/namespace-extended `local_scope_parts`) is captured per-push at the same point in the body as the old recursion arguments. `local_scope_parts` is only ever rebound (`[*local_scope_parts, ns_name]`), never mutated in place, so previously-pushed sibling tuples cannot see a later namespace extension \u2014 no aliasing bug.\n- C++ vs non-C++ container promotion, Python class-field extension (#355), constant patterns, and the JS class-field-initializer scoping block are byte-for-byte the same logic in the same order. The only pre-order difference would come from post-recursion work in the old function \u2014 there is none (recursion was the last statement).\n\n**2. `_extract_variable_function` signature/semantics.** The single call site (the walk) is updated and passes `parent_is_container` positionally in the correct slot; the new parameter defaults to `False`, so any unseen caller cannot break at import. For JS/TS, `parent_is_container` reaches a `variable_declarator` only through the non-C++ branch (`next_is_container = node.type in spec.container_node_types`), which is exactly the audit-V7 contract the docstring states. The `parent_symbol.name` \u2192 `parent_symbol.qualified_name` change is what the `[\"A.m.f\", \"B.m.f\"]` test pins, and the kind demotion is pinned by the closure test. Downstream ids are derived from `qualified_name`, so the previous collision (and its `~N` suffix) disappears \u2014 which the test also pins.\n\n**3. Lua/Luau `parent=None`.** The bare table name was never a symbol id, so `hierarchy.py` (which attaches by id) could not have consumed it; behavior goes from silently-dangling to explicitly-None. All three consumer test files updated consistently.\n\n**4. Fortran `make_symbol_id(filename, parent, \"class\")`.** Verified against the id format pinned in `test_symbol_id_format` (`file::qn#kind`) and the module symbol's kind (\"class\") and top-level qualified name (\"math_utils\") pinned by the updated `test_languages.py` assertions \u2014 the fabricated id matches the module symbol's actual id for the contained-procedure/type/constant cases, and `parent=None` is preserved for top-level procedures.\n\n**5. Nine parsers no longer swallowing `get_parser` exceptions.** The six languages named as already propagating share the same `parse_file` funnel, so callers (index_folder's per-file handler) must already be exception-safe; the change aligns nine stragglers with an existing contract rather than breaking a new one. The previous silent `[]` was strictly worse for deletion-safety tooling (a file with a broken grammar read as \"no symbols\").\n\n**6. Manifest.** Single new row, absolute-keyed with `rel` and `modes`, no duplicate for an existing file, no wrapper, valid JSON seam (comma placement verified at the hunk boundary), trailing-newline state unchanged from the pre-existing file. Canonical shape per doctrine.\n\n## Residual risks I could not confirm and therefore do not assert\n\n- Whether `_extract_constants`/`imports.py` contain their own deep recursion for pathological files \u2014 but any such limitation is pre-existing code the change neither touches nor worsens, and the walk itself (the pinned failure) is fixed.\n- Whether any unseen test file still asserts the old bare-name Lua/Fortran parents \u2014 the diff updates every such assertion visible in the suite; I have no evidence of a stale one.\n- Test-fixture wiring details (`cfg.is_language_enabled` patch style) \u2014 test-only, and the gate artifact claims they ran.\n\nNo logic error, broken call site, ordering regression, or contract break introduced or enabled was found.\n\nVERDICT: CLEAR"
+ }
+}
