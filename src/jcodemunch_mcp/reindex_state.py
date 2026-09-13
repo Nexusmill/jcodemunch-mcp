@@ -257,9 +257,12 @@ def await_freshness_if_strict(repo: str, timeout_ms: int = 500) -> bool:
     """
     if get_freshness_mode() != "strict":
         return True
-    # Ensure the event exists (creates it if repo not seen yet)
-    _get_state(repo)
     with _states_lock:
+        if repo not in _repo_states:
+            # Never indexed — nothing to wait for, and no phantom per-repo
+            # state for an id this process has never seen (the same rule
+            # wait_for_fresh_result applies).
+            return True
         event = _repo_events[repo]
     event.wait(timeout=timeout_ms / 1000.0)
     return True
@@ -294,11 +297,13 @@ def wait_for_fresh_result(
             return {"fresh": True, "waited_ms": 0}
         event = _repo_events[repo]
 
-    # Already fresh — return without waiting
+    # Already fresh — return without waiting. A persistent failure is two
+    # consecutive failures, or ONE fatal one: the same rule get_reindex_status
+    # applies, so a caller waiting on a fatally failed repo is not told fresh.
     if event.is_set():
         with _states_lock:
             state = _repo_states[repo]
-            if state.consecutive_failures >= 2 and state.reindex_error:
+            if state.reindex_error and (state.fatal or state.consecutive_failures >= 2):
                 return {
                     "fresh": False,
                     "waited_ms": 0,
@@ -317,7 +322,7 @@ def wait_for_fresh_result(
 
     with _states_lock:
         state = _repo_states.get(repo)
-        if state and state.consecutive_failures >= 2 and state.reindex_error:
+        if state and state.reindex_error and (state.fatal or state.consecutive_failures >= 2):
             return {
                 "fresh": False,
                 "waited_ms": waited_ms,
