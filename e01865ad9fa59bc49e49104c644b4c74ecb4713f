@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "e01865ad9fa59bc49e49104c644b4c74ecb4713f",
+ "when": "20260913-172728",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "b4da39093e4ac9f08377d25e48b1b23faf1a9af54bd57ffd3937edd9610b88bf",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-171900",
+   "artifact": ".adversary\\reviews\\gate_20260913-171900.md"
+  },
+  "src/jcodemunch_mcp/tier_resolver.py": {
+   "sha": "ea956002b75d1936e5d3788bbaf0743c63c6141bb66a380f3dcc674f8deb6f56",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-171900",
+   "artifact": ".adversary\\reviews\\gate_20260913-171900.md"
+  },
+  "tests/test_tier_resolver_reaudit.py": {
+   "sha": "c8c146e5a46c5857c7437c7c1fbbe113eedf73d2fd51a3591c7c6b0c4b32435a",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-171900",
+   "artifact": ".adversary\\reviews\\gate_20260913-171900.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-171900.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 14929, 'completion_tokens': 11773, 'total_tokens': 26702, 'cost': 0.00812585, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.00812585, 'upstream_inference_prompt_cost': 0.00223935, 'upstream_inference_completions_cost': 0.0058865}, 'completion_tokens_details': {'reasoning_tokens': 10211, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/tier_resolver.py', 'tests/test_tier_resolver_reaudit.py']\n\nAdversarial review of the tier_resolver tranche. I traced every layer against the old bytes and the new bytes.\n\n**Glob layer (`_glob_pattern`).** Old code matched `norm` (prefix/bracket/date-stripped) against `key.lower()` (prefix retained), so any glob key containing `/` could never match \u2014 `norm` never contains `/` and fnmatch's `*` doesn't manufacture literal separators. The fix puts the pattern in the same space. I specifically hunted for regressions (old-match \u2192 new-no-match): `_glob_pattern` differs from `key.lower()` only by `strip()` and prefix rsplit, both of which can only broaden matching; no old match is lost. The deliberate omission of bracket/date stripping is correct and necessary: `normalize_model_id(\"gpt-4[o]\")` \u2192 `\"gpt-4\"`, which as an fnmatch pattern would silently become an equality test and kill the class; the author's deviation from the audit snippet is real and pinned by `test_a_glob_character_class_survives_normalisation`. I verified that test's third assertion the hard way: `gpt-4[o]` is routed to `glob_keys` by the `[` partition, so it can never leak into the substring layer (where `nk = \"gpt-4\"` would substring-match `\"gpt-4x\"` and break the assertion) \u2014 it correctly falls to `unmatched_fallback`.\n\n**Substring tie-break.** The matched text IS the normalized key (`nk in norm`), so measuring specificity on `len(nk)` implements the docstring's rule; the old raw-length measure is what inverted it. The walrus binding is sound (condition evaluates before the output tuple; `nk` always bound when used; guard excludes empty `nk` exactly as before). Ties between distinct-length keys are order-independent; equal-`nk` ties (e.g. two provider-decorated keys normalizing to the same string with different tiers) flip from \"longer raw wins\" to \"insertion order\" \u2014 both arbitrary, and the config is self-contradictory anyway. Not a finding.\n\n**Behavior broadenings I examined and am NOT raising:** (a) `anthropic/*` now normalizes to `*` and matches every model, where before it matched nothing \u2014 this is inherent to the fix and consistent with the module's documented contract that provider prefixes are non-semantic on both sides (the exact layer already matched `anthropic/gpt-4o` against id `gpt-4o`); (b) configs where a previously-dead glob now outranks a substring entry at layer 2 \u2014 that is first-match-wins per the documented layer order, i.e. the point of the fix.\n\n**Tests.** I re-ran the author's RED/GREEN claim mentally against the old bytes: the 3 parametrized provider-prefixed globs, the `openai/gpt-4[o]` assertion, and the substring-specificity test all fail on the old code (old glob pattern retains the prefix; old max uses `len(kt[0])`, and the fixture invariant `len(key_a) > len(key_b)` while `len(nk_b) > len(nk_a)` holds \u2014 40 > 13, 13 > 6); the bare-glob and two-bare-keys controls pass on both. 5 RED / 2 controls confirmed. All 7 pass on the staged bytes by direct trace.\n\n**Manifest.** One new row, absolute key with `rel`, `modes` table, full 64-hex sha; `tier_resolver.py` has no prior row (no duplicate); no files wrapper, no relative keys; 44 entries confirmed by count; JSON structure remains balanced and the missing trailing newline is pre-existing. The staged review-record file matches the manifest's `output` path.\n\nNo defect introduced or enabled that I can trigger.\n\nVERDICT: CLEAR"
+ }
+}
