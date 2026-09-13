@@ -50,6 +50,48 @@ def _exec_cmd() -> list[str]:
     return [sys.executable, "-m", "jcodemunch_mcp", "watch-all"]
 
 
+# ── Environment forwarding ──────────────────────────────────────────────────
+
+_SECRET_NAME_SUFFIXES = ("_TOKEN", "_KEY", "_SECRET", "_PASSWORD", "_PASS")
+
+
+def _is_secret_env(key: str) -> bool:
+    """Never forward a credential into a plaintext unit file.
+
+    By the time the installer runs, ``resolve_credentials_in_env`` has already
+    replaced any ``keyring:`` reference with the keyring's PLAINTEXT value, so
+    forwarding the environment verbatim wrote the HTTP token and the license
+    key into a default-permission file - defeating the keyring design. The
+    credentials module's canonical list is the source of truth; the suffix
+    rule catches a credential surface added without updating it.
+    """
+    from .credentials import CREDENTIAL_ENV_VARS
+    if key in CREDENTIAL_ENV_VARS or key == "JCODEMUNCH_LICENSE_KEY":
+        return True
+    return key.startswith("JCODEMUNCH_") and key.endswith(_SECRET_NAME_SUFFIXES)
+
+
+def _forwarded_env(extra: tuple[str, ...] = ()) -> list[tuple[str, str]]:
+    """(key, value) pairs the service inherits: CODE_INDEX_PATH, non-secret
+    JCODEMUNCH_* and any ``extra`` names, in environment order."""
+    out = []
+    for key, val in os.environ.items():
+        if key == "CODE_INDEX_PATH" or key in extra or key.startswith("JCODEMUNCH_"):
+            if _is_secret_env(key):
+                continue
+            out.append((key, val))
+    return out
+
+
+def _restrict(path: Path) -> None:
+    """Best-effort 0600 on the generated file (its contents name paths and
+    settings that are the user's alone)."""
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        logger.debug("could not restrict %s", path, exc_info=True)
+
+
 # ── systemd (Linux) ─────────────────────────────────────────────────────────
 
 
@@ -73,11 +115,22 @@ WantedBy=default.target
 
 
 def _systemd_env_lines() -> str:
-    """Forward CODE_INDEX_PATH and JCODEMUNCH_* env into the unit."""
+    """Forward CODE_INDEX_PATH and non-secret JCODEMUNCH_* env into the unit.
+
+    Every value is one quoted ``Environment="KEY=value"`` assignment: a raw
+    value ended the line at its first newline and the remainder became unit
+    directives of the value's choosing (an ``ExecStart=`` of its own). A value
+    that cannot be represented on one line is dropped, never mangled.
+    Backslashes and quotes are escaped inside the quotes; ``%`` is doubled so
+    systemd does not expand it as a specifier.
+    """
     lines = []
-    for key, val in os.environ.items():
-        if key == "CODE_INDEX_PATH" or key.startswith("JCODEMUNCH_"):
-            lines.append(f"Environment={key}={val}")
+    for key, val in _forwarded_env():
+        if "\n" in val or "\r" in val:
+            logger.warning("not forwarding %s into the systemd unit: value spans lines", key)
+            continue
+        escaped = val.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+        lines.append(f'Environment="{key}={escaped}"')
     return "\n".join(lines)
 
 
@@ -97,6 +150,7 @@ def _install_systemd() -> dict:
         ),
         encoding="utf-8",
     )
+    _restrict(unit_path)
 
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
     subprocess.run(["systemctl", "--user", "enable", "--now", f"{SERVICE_NAME}.service"], check=True)
@@ -150,10 +204,11 @@ _LAUNCHD_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def _launchd_env_xml() -> str:
+    """Forward CODE_INDEX_PATH, PATH and non-secret JCODEMUNCH_* env into the
+    plist (XML-escaped; a newline inside <string> is plain data)."""
     out = []
-    for key, val in os.environ.items():
-        if key == "CODE_INDEX_PATH" or key == "PATH" or key.startswith("JCODEMUNCH_"):
-            out.append(f"    <key>{_xml_escape(key)}</key><string>{_xml_escape(val)}</string>")
+    for key, val in _forwarded_env(extra=("PATH",)):
+        out.append(f"    <key>{_xml_escape(key)}</key><string>{_xml_escape(val)}</string>")
     return "\n".join(out)
 
 
@@ -171,6 +226,7 @@ def _install_launchd() -> dict:
         ),
         encoding="utf-8",
     )
+    _restrict(plist)
     subprocess.run(["launchctl", "unload", str(plist)], check=False)
     subprocess.run(["launchctl", "load", str(plist)], check=True)
     return {"platform": "launchd", "plist": str(plist), "status": "loaded"}
