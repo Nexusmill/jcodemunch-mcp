@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### `JCODEMUNCH_LICENSE_KEY` joins the credential surface (re-audit 2026-09-11)
+
+`credentials.CREDENTIAL_ENV_VARS` - the canonical list `resolve_credentials_in_env`
+rewrites at startup - omitted `JCODEMUNCH_LICENSE_KEY`, which `org/license.py`
+reads. A `keyring:NAME` reference in it was therefore never resolved and the
+literal prefix reached the license check. The name is now in the list (and so
+in `config --check`'s recognised set). `GH_TOKEN` was considered and not added:
+its only in-tree consumer is the retired `groq/` surface.
+
 ### `.html` / `.htm` are indexable as a text-searchable file class ([#452](https://github.com/jgravelle/jcodemunch-mcp/issues/452), [PR #459](https://github.com/jgravelle/jcodemunch-mcp/pull/459) by [@phantom-man](https://github.com/phantom-man))
 
 `.html` and `.htm` register on the bundled `html` grammar — the one `RAZOR_SPEC`

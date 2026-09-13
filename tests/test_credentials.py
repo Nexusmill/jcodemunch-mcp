@@ -127,8 +127,10 @@ class TestResolveCredentialsInEnv:
 class TestRecognisedEnvVars:
     def test_canonical_list_matches_documented_surface(self):
         listed = _creds.list_recognised_env_vars()
-        # The PRD names these ten env vars as the credential surface. Locking
-        # the set here so any future change is forced through CHANGELOG.
+        # The PRD names ten env vars as the credential surface; the eleventh,
+        # JCODEMUNCH_LICENSE_KEY, is read by org/license.py and was missing (re-audit
+        # 2026-09-11; CHANGELOG entry in the same commit). Locking the set here so
+        # any future change is forced through CHANGELOG.
         expected = {
             "GITHUB_TOKEN",
             "ANTHROPIC_API_KEY",
@@ -140,5 +142,6 @@ class TestRecognisedEnvVars:
             "OPENROUTER_API_KEY",
             "GROQ_API_KEY",
             "JCODEMUNCH_HTTP_TOKEN",
+            "JCODEMUNCH_LICENSE_KEY",
         }
         assert set(listed) == expected

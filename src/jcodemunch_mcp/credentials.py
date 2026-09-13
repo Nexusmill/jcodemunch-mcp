@@ -71,6 +71,10 @@ CREDENTIAL_ENV_VARS: tuple[str, ...] = (
     "OPENROUTER_API_KEY",
     "GROQ_API_KEY",
     "JCODEMUNCH_HTTP_TOKEN",
+    # Read by org/license.py; missing here meant a keyring: reference in it
+    # was never resolved and the literal prefix reached the license check
+    # (re-audit 2026-09-11).
+    "JCODEMUNCH_LICENSE_KEY",
 )
 
 # Maps env var name -> keyring entry name it was resolved from. Populated by
