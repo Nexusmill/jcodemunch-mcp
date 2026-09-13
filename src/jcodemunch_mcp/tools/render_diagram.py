@@ -130,7 +130,14 @@ def _node_id(index: int) -> str:
 
 
 def _sanitize_label(text: str) -> str:
-    """Escape characters that break Mermaid label strings."""
+    """Escape characters that break Mermaid label strings.
+
+    Line breaks are folded to spaces: a label is one statement's data, and a
+    newline inside it (a symbol name, a route label, a summary the caller
+    never stripped) ended the statement and started an attacker-shaped one
+    on the next line (`style`, an extra edge, a subgraph).
+    """
+    text = text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
     return text.replace('"', "'").replace("<", "&lt;").replace(">", "&gt;")
 
 
@@ -461,10 +468,14 @@ def _render_signal_chains(source: dict, pal: Palette, max_nodes: int) -> dict:
     for c in chains:
         by_kind[c.get("kind", "unknown")].append(c)
 
-    # Sort each group by reach descending, cap
+    # Sort each group by reach descending, cap. The six known kinds render
+    # first in their fixed order; any other kind the payload carries follows
+    # in first-seen order rather than being dropped - a chain is a chain.
     pruned = 0
     selected_chains: list[dict] = []
-    for kind in ("http", "cli", "task", "event", "main", "test"):
+    known_kinds = ("http", "cli", "task", "event", "main", "test")
+    ordered_kinds = list(known_kinds) + [k for k in by_kind if k not in known_kinds]
+    for kind in ordered_kinds:
         group = by_kind.get(kind, [])
         group.sort(key=lambda c: -c.get("reach", 0))
         cap = min(len(group), max(3, max_chains_per_kind))
@@ -542,8 +553,10 @@ def _render_signal_chains(source: dict, pal: Palette, max_nodes: int) -> dict:
 
     # Orphan stats as trailing note
     orphan_pct = source.get("orphan_symbol_pct", 0)
-    if orphan_pct > 0:
+    if orphan_pct > 0 and selected_chains:
         lines.append(f"  Note right of {_UNSAFE_RE.sub('_', selected_chains[0].get('gateway_name', 'System'))}: {orphan_pct}% orphan symbols")
+    elif orphan_pct > 0:
+        lines.append(f"  Note over System: {orphan_pct}% orphan symbols")
 
     legend = (
         "Participants: functions/methods in call order (left to right)\n"
@@ -1056,7 +1069,10 @@ def render_diagram(
     t0 = time.perf_counter()
     max_nodes = max(10, min(200, max_nodes))
 
-    pal = _PALETTES.get(theme, _PALETTE_FLOW)
+    # An unknown theme falls back to flow; _meta says which palette was
+    # APPLIED and names the request separately, never the other way round.
+    applied_theme = theme if theme in _PALETTES else "flow"
+    pal = _PALETTES[applied_theme]
     detected = _detect_source(source)
 
     if detected == "error":
@@ -1093,10 +1109,12 @@ def render_diagram(
     result["source_tool"] = source_tool
     result["_meta"] = {
         "timing_ms": round(elapsed, 1),
-        "theme": theme,
+        "theme": applied_theme,
         "max_nodes": max_nodes,
         "detection_result": detected,
     }
+    if theme != applied_theme:
+        result["_meta"]["theme_requested"] = theme
 
     if open_in_viewer:
         from .. import config as config_module

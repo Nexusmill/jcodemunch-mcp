@@ -291,7 +291,10 @@ class TestThemes:
     def test_invalid_theme_defaults_to_flow(self):
         result = render_diagram(_call_hierarchy_data(), theme="nonexistent")
         assert "error" not in result
-        assert result["_meta"]["theme"] == "nonexistent"  # theme name recorded as-is
+        # _meta.theme names the palette APPLIED; the unapplied request is kept
+        # beside it (re-audit 2026-09-11: it used to echo the request as-is).
+        assert result["_meta"]["theme"] == "flow"
+        assert result["_meta"]["theme_requested"] == "nonexistent"
 
 
 # ── Renderer tests: call_hierarchy ──────────────────────────────────────────

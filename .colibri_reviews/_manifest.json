@@ -418,5 +418,17 @@
     "cost": 0.0
    }
   }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\tools\\render_diagram.py": {
+  "rel": "src\\jcodemunch_mcp\\tools\\render_diagram.py",
+  "modes": {
+   "bug": {
+    "sha": "9e0a155a7858489e34e6045eff8b6ab26ba677541512270c7b040ed12b989995",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__tools__render_diagram.py__bug__9e0a155a.md",
+    "reviewed_at": "2026-09-13 15:40",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summary, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
  }
 }
