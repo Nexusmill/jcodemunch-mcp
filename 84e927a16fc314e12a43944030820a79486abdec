@@ -1,0 +1,40 @@
+{
+ "type": "CLEAR",
+ "commit": "84e927a16fc314e12a43944030820a79486abdec",
+ "when": "20260913-113721",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "54f59af08f8b57a0b9d6c8e07f8be2f122990d11161e50cbf5a2cec07cef3bbe",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-113706",
+   "artifact": ".adversary\\reviews\\gate_20260913-113706.md"
+  },
+  "src/jcodemunch_mcp/runtime/otel.py": {
+   "sha": "2212ed3eaea5d4c0d98eb25d0bcd02beed7ccd05fd543a8c3df2b3d49de0b053",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-113706",
+   "artifact": ".adversary\\reviews\\gate_20260913-113706.md"
+  },
+  "src/jcodemunch_mcp/runtime/resolve.py": {
+   "sha": "146d977478a3cc87fe32d2cf104db1734a4f7ee6f6b64d6e4b251f55d0ef8795",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-113706",
+   "artifact": ".adversary\\reviews\\gate_20260913-113706.md"
+  },
+  "src/jcodemunch_mcp/runtime/stack_log.py": {
+   "sha": "e9c725d9dc5eac0dbca4e35eb8db3123364cb4c87a2afdcb9a2f2b0eb4857012",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-113706",
+   "artifact": ".adversary\\reviews\\gate_20260913-113706.md"
+  },
+  "tests/test_runtime_line_no_bounds.py": {
+   "sha": "f574927c445ea1fb6baa8a94418c6182f291ecbca4dedd48e8a399efcb0108f3",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-113706",
+   "artifact": ".adversary\\reviews\\gate_20260913-113706.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-113706.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 31057, 'completion_tokens': 11169, 'total_tokens': 42226, 'cost': 0.00767204445, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.00767204445, 'upstream_inference_prompt_cost': 0.00348925395, 'upstream_inference_completions_cost': 0.0041827905}, 'completion_tokens_details': {'reasoning_tokens': 10240, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/runtime/otel.py', 'src/jcodemunch_mcp/runtime/resolve.py', 'src/jcodemunch_mcp/runtime/stack_log.py', 'tests/test_runtime_line_no_bounds.py']\n\n## Adversarial review\n\nI hunted for introduced defects across all five areas of this change: the int64 sanitizer, the LIKE-escaping, the `re.MULTILINE` flag additions, the `_coerce_int` delegation, and the manifest rewrite.\n\n**1. `resolve.py` \u2014 `sanitize_line_no` / `ESCAPE` clause.**\n- `sanitize_line_no` correctly catches `TypeError`/`ValueError`/`OverflowError` (the latter reachable via `int(float('inf'))` / `int(Decimal('1e999'))`), rejects `bool` explicitly (correct, since `bool` is an `int` subclass), and bounds to signed int64 inclusive. Idempotent with parser-side sanitization. No caller in the provided files passes a bool line number.\n- `_like_suffix`: backslash replaced first, then `%`/`_` \u2014 correct ordering (later replacements can't reintroduce unescaped backslashes). The query's `ESCAPE '\\\\'` is a single-backslash SQL escape char (SQLite does no backslash escape processing in string literals), consistent with the pattern's doubling. Since `suffix` is built via `file_path.replace(\"\\\\\", \"/\")` (pre-existing context), `cut` never contains a raw backslash, so the pattern can never end in a dangling escape char. Escaping only narrows matching \u2014 no call site could depend on wildcard semantics except as the mis-attribution this change fixes, and the ranking-sensitive decoy test confirms the fix deterministically.\n- Loop guards (`if not cut: break`), `LIMIT 16`, and `row[\"file\"]`/`row[\"id\"]` row-factory usage are unchanged pre-existing patterns.\n\n**2. `stack_log.py` \u2014 `re.MULTILINE`.** I verified every use site: `_JVM_AT_LINE.match(...)` and `_NODE_AT_LINE.match(...)` are always applied to single-line strings from `splitlines()` (no embedded `\\n`, `.match()` anchors at 0 either way), so block parsing behavior is unchanged. The only multi-line application is `_parse_frames`' `finditer` \u2014 exactly where the missing flag caused zero frames. I also walked the MULTILINE `$`/`\\s*` backtracking on adjacent frame lines and blank-line-separated frames: matches terminate at end-of-line without swallowing the following frame, so no frame loss is introduced. `\\r\\n` input actually parses slightly better (`\\s*` eats `\\r`). Python-dialect regex untouched.\n\n**3. `otel.py` \u2014 `_coerce_int` delegation.** The only reachable behavior change is huge-int values now return `None` instead of a Python bigint that detonated at SQLite bind time \u2014 the fix's purpose. The bool\u2192`None` delta is unreachable in the otel path because `_otlp_value` stringifies all attribute values before `_coerce_int` sees them. `Iterable`/`field` imports untouched; the new `resolve` import creates no cycle (resolve imports only stdlib).\n\n**4. Tests.** I hand-executed the parser tests against the staged regexes/logic: the 3-event plain-text block walk, JVM/Node JSONL frame extraction (JVM regex correctly fails on Node frames with `:col` tails, falling through to the Node regex), the decoy-ranking suffix test, and the oversized-lineno OTLP JSONL path (`intValue` stringified by `_otlp_value`, then bounded). All cohere with the implementation as staged. The batch-survival tests depend on `runtime/ingest.py` / `stack_ingest.py`, which aren't in the diff but are present per the manifest; their expected counts are consistent with the documented per-frame resolve flow.\n\n**5. Manifest.** The whole-file rewrite is an indent change (2-space \u2192 1-space). I compared all 19 prior keys: every key, `rel`, `sha`, `output`, `reviewed_at`, `model`, and `cost` is preserved byte-for-byte. The 5 added rows are new files (no runtime/* entries existed before) \u2014 no duplicate key for an already-recorded file, no wrapper, all keys absolute with `rel` present: the canonical shape per doctrine. Missing trailing newline is cosmetic.\n\nI found no logic error, broken caller, unhandled path, or contract break introduced by this change, and the test claims check out against the staged bytes.\n\nVERDICT: CLEAR"
+ }
+}
