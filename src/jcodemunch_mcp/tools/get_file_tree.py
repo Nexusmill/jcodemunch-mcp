@@ -48,8 +48,16 @@ def get_file_tree(
         return error
     owner, name = index.owner, index.name
 
-    # Filter files by prefix
-    all_files = [f for f in index.source_files if f.startswith(path_prefix)]
+    # Filter files by prefix - at a path-segment boundary, so "src" does not
+    # also return a sibling "src_other/" (a bare startswith did).
+    prefix_norm = path_prefix.rstrip("/")
+    if prefix_norm:
+        all_files = [
+            f for f in index.source_files
+            if f == prefix_norm or f.startswith(prefix_norm + "/")
+        ]
+    else:
+        all_files = list(index.source_files)
 
     if not all_files:
         return {
@@ -63,7 +71,10 @@ def get_file_tree(
     files = all_files[:max_files] if truncated else all_files
 
     # Build tree structure
-    tree = _build_tree(files, index, path_prefix, include_summaries)
+    # The slice inside _build_tree must use the same normalised prefix as the
+    # filter: with the raw "src//" it cut one character too many off every
+    # relative path and silently merged files that then collided.
+    tree = _build_tree(files, index, prefix_norm, include_summaries)
 
     elapsed = (time.perf_counter() - start) * 1000
 
@@ -112,9 +123,10 @@ def _build_tree(files: list[str], index, path_prefix: str, include_summaries: bo
     root = {}
     symbol_counts = Counter(sym.get("file") for sym in index.symbols if sym.get("file"))
 
+    prefix_norm = path_prefix.rstrip("/")
     for file_path in files:
-        # Remove prefix for relative path
-        rel_path = file_path[len(path_prefix):].lstrip("/")
+        # Remove prefix for relative path (normalised, never the raw prefix)
+        rel_path = file_path[len(prefix_norm):].lstrip("/") if prefix_norm else file_path
         parts = rel_path.split("/")
 
         # Navigate/create tree
@@ -122,8 +134,14 @@ def _build_tree(files: list[str], index, path_prefix: str, include_summaries: bo
         for i, part in enumerate(parts):
             is_last = i == len(parts) - 1
 
+            # A composed/overlay index can list a path as both a file and a
+            # directory (one filesystem cannot). The directory wins: its
+            # subtree carries more, and a KeyError took the whole tool down.
             if is_last:
                 # File node
+                existing = current.get(part)
+                if existing is not None and existing.get("type") == "dir":
+                    continue
                 node = {
                     "path": file_path,
                     "type": "file",
@@ -135,7 +153,8 @@ def _build_tree(files: list[str], index, path_prefix: str, include_summaries: bo
                 current[part] = node
             else:
                 # Directory node
-                if part not in current:
+                existing = current.get(part)
+                if existing is None or existing.get("type") != "dir":
                     current[part] = {"type": "dir", "children": {}}
                 current = current[part]["children"]
 
