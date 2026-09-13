@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "035e09c59f885d6a3d61cf4ee43baf22301181cb",
+ "when": "20260913-115745",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "a736388bbb2b910dc149d485321fdae93a4b1bc96f8561f37e0a79310036c0aa",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-115741",
+   "artifact": ".adversary\\reviews\\gate_20260913-115741.md"
+  },
+  "src/jcodemunch_mcp/cli/install_pack.py": {
+   "sha": "74e994fd2cc51281278036ea77ac858ff6419d446156fc58155956a8a73834aa",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-115741",
+   "artifact": ".adversary\\reviews\\gate_20260913-115741.md"
+  },
+  "tests/test_cli_install_pack_safety.py": {
+   "sha": "518b1f8825f2550f8532bb9a904f1a77c8961fcf08f40ec6ffb0f15c5fded28b",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-115741",
+   "artifact": ".adversary\\reviews\\gate_20260913-115741.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-115741.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 15842, 'completion_tokens': 9904, 'total_tokens': 25746, 'cost': 0.0073283, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0073283, 'upstream_inference_prompt_cost': 0.0023763, 'upstream_inference_completions_cost': 0.004952}, 'completion_tokens_details': {'reasoning_tokens': 9091, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/cli/install_pack.py', 'tests/test_cli_install_pack_safety.py']\n\n## Adversarial review\n\nI attacked the three claims this change makes: (1) zip-slip is now checked on the post-strip path before any extraction, (2) telemetry honors the config opt-out with the env var as fallback, (3) the manifest row is canon-shaped.\n\n**Traversal fix (`_member_relative` / `_member_escapes` / validation loop)** \u2014 tried to break it, could not:\n\n- The historic hole: extraction strips `<pack>/`, validation ran on the raw name, so `pack//tmp/x` or `pack/C:/x` passed the `startswith(\"/\")`/\"..\" checks while `base / remainder` discarded `base`. The new validation evaluates `_member_escapes(base, relative)` on the exact string later used for `dest = base / relative`, in a loop that fully completes (returning 1) before the extraction loop runs \u2014 the \"no byte extracted\" claim holds.\n- `_member_escapes` catches `is_absolute()`, non-empty `anchor` (covers Windows `C:foo` drive-relative and `/tmp/x` anchored-not-absolute, both of which `pathlib` joins by discarding or re-anchoring base), then resolve-and-contain, fail-closed on `OSError`/`ValueError`. Backslash separators in a remainder parse as separators on Windows and resolve outside \u2192 refused; on POSIX they are literal \u2192 contained. NUL-adjacency, ADS (`file.txt:ads`), device names either stay inside base or are pre-existing behavior. Members with no remainder are skipped by both loops consistently, so a `\\Windows\\...`-style name can never be written.\n- No legit-pack false positive: remainders from the CI layout never carry anchors; `Path(\"notes: x\")` has no drive on Windows (colon must be at index 1), so colon-bearing filenames are not falsely refused. Every path the old code accepted and still extracts (clean members, nested subdirs, `manifest.json`) is accepted by the new check.\n- Resolved-side containment vs unresolved-side extraction is consistent: no symlink members are honored (files written with `open(..., \"wb\")`, dirs via `mkdir`), `base.mkdir` precedes validation so `base.resolve()` succeeds, and `run_install_pack`/tests always pass an absolute base.\n\n**Telemetry gate** \u2014 the visible bytes support the claim: the default stays `True` (behavior-preserving for existing users), the `quiet_config` fixture proves the config-file path, and `test_telemetry_env_opt_out_still_respected` exercises the env fallback through `cfg._apply_env_var_fallback()` \u2014 which only matters because `load_config()` runs it, and `run_install_pack` reaches `load_config()` via `resolve_effective_license_key` on every install. The one path that early-returns before `load_config()` (explicit `--license`) at worst relies on `config.get`'s lazy-load semantics in `config.py`, which is not in the provided bytes and is the same gate the previously-reviewed token tracker uses \u2014 not enough to substantiate a finding.\n\n**Tests** \u2014 the fake httpx, the `posted=None \u2192 AssertionError` guard on traversal tests (so a rogue POST fails loudly), the `existed_before` guard for the Windows-anchored `/tmp` case, and the nothing-extracted assertion are all coherent with the production flow they monkeypatch (`_catalog_version`, module-level `httpx`).\n\n**Manifest** \u2014 `install_pack.py` has no prior row (no duplicate), the new row is absolute-keyed with `rel` and a `modes` table, full-sha in `sha`, machine-path output consistent with siblings. Correct shape by doctrine; no wrapper, no relative keys. The trailing missing newline is pre-existing style.\n\nNothing the change touches introduces or enables a defect I can demonstrate from the provided bytes.\n\nVERDICT: CLEAR"
+ }
+}
