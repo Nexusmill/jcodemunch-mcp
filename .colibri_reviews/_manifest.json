@@ -286,5 +286,17 @@
     "cost": 0.0
    }
   }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\cli\\install_pack.py": {
+  "rel": "src\\jcodemunch_mcp\\cli\\install_pack.py",
+  "modes": {
+   "bug": {
+    "sha": "f9c2f2db9d97b8eb31684a00d5d2f43b9129fff258a550de93ea89df47d9b73a",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__cli__install_pack.py__bug__f9c2f2db.md",
+    "reviewed_at": "2026-09-13 21:05",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summary, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
  }
 }

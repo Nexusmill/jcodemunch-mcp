@@ -12,6 +12,8 @@ from urllib.parse import quote
 
 import httpx
 
+from .. import config as _config
+
 # The packs are built by the jcodemunch-starter-packs CI job, which deploys to
 # jcodemunch.com. The legacy j.gravelle.us copy is no longer refreshed and served
 # an April build for months after the pipeline moved -- a stale artifact reads as
@@ -145,6 +147,36 @@ def _clear_builder_paths(db_path: Path) -> None:
 def _storage_path() -> Path:
     """Return the global index directory."""
     return Path(os.environ.get("CODE_INDEX_PATH", str(Path.home() / ".code-index")))
+
+
+def _member_relative(filename: str) -> Optional[str]:
+    """The path a zip member lands at under the install base, or None to skip it.
+
+    Packs wrap everything in a top-level ``<pack-id>/`` directory that is
+    stripped on install; entries without a remainder are skipped.
+    """
+    parts = filename.split("/", 1)
+    if len(parts) < 2 or not parts[1]:
+        return None
+    return parts[1]
+
+
+def _member_escapes(base: Path, relative: str) -> bool:
+    """True when ``base / relative`` would land outside ``base``.
+
+    ``pathlib`` discards ``base`` when the right-hand side is absolute or
+    anchored (``/tmp/x``, ``C:/x``, ``//server/share``), so a member whose
+    REMAINDER is absolute walks straight past a check on the raw name.
+    Resolve both sides and require containment.
+    """
+    rel = Path(relative)
+    if rel.is_absolute() or rel.anchor:
+        return True
+    root = base.resolve()
+    try:
+        return not (root / rel).resolve().is_relative_to(root)
+    except (OSError, ValueError):
+        return True
 
 
 def resolve_effective_license_key(explicit: Optional[str]) -> Optional[str]:
@@ -380,9 +412,16 @@ def _install_pack(
 
     try:
         with zipfile.ZipFile(tmp_path, "r") as zf:
-            # Validate -- no path traversal
+            # Validate -- no path traversal. Checked on the path we will
+            # actually write to (after the <pack-id>/ prefix strip), before a
+            # single byte is extracted.
             for info in zf.infolist():
-                if info.filename.startswith("/") or ".." in info.filename:
+                relative = _member_relative(info.filename)
+                if (
+                    info.filename.startswith("/")
+                    or ".." in info.filename
+                    or (relative is not None and _member_escapes(base, relative))
+                ):
                     print(
                         f"  {_RED}{_CROSS} Archive contains unsafe paths. Aborting.{_RESET}",
                         file=sys.stderr,
@@ -397,10 +436,9 @@ def _install_pack(
                     continue
 
                 # Strip top-level <pack-id>/ prefix
-                parts = info.filename.split("/", 1)
-                if len(parts) < 2 or not parts[1]:
+                relative = _member_relative(info.filename)
+                if relative is None:
                     continue
-                relative = parts[1]
 
                 # Capture manifest
                 if relative == "manifest.json":
@@ -459,8 +497,10 @@ def _install_pack(
         print(f"  {_DIM}Full text: {base / 'licenses'}{_RESET}")
         print()
 
-    # Opt-in telemetry
-    if os.environ.get("JCODEMUNCH_SHARE_SAVINGS", "1") != "0":
+    # Opt-out telemetry: config.jsonc `share_savings` (what `init
+    # --share-savings=off` writes) with the deprecated env var as fallback --
+    # the same gate the token tracker uses.
+    if _config.get("share_savings", True):
         try:
             httpx.post(
                 f"{STARTER_PACK_API}?action=telemetry",
