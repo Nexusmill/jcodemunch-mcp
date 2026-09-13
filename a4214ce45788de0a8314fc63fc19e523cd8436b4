@@ -1,0 +1,40 @@
+{
+ "type": "CLEAR",
+ "commit": "a4214ce45788de0a8314fc63fc19e523cd8436b4",
+ "when": "20260913-132334",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "a9a1d802df6509e55d24edc18e55d2621816c8f82fe12257b714096300cc4700",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-132330",
+   "artifact": ".adversary\\reviews\\gate_20260913-132330.md"
+  },
+  "src/jcodemunch_mcp/parser/extractor.py": {
+   "sha": "ed7335129b8014c961ff1a22626ee31625b984beda0c222f1646de35f234d76e",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-132330",
+   "artifact": ".adversary\\reviews\\gate_20260913-132330.md"
+  },
+  "src/jcodemunch_mcp/parser/sql_preprocessor.py": {
+   "sha": "5dd763b857a17168ae70e3b4cd56ed83c6925cbb9be5749e8f5ea4c500c82be3",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-132330",
+   "artifact": ".adversary\\reviews\\gate_20260913-132330.md"
+  },
+  "src/jcodemunch_mcp/parser/text_offsets.py": {
+   "sha": "a21f9474fc6fad90049e7359dd2ad71a6bb38e7f97c149f11813fb1c47c1e8e8",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-132330",
+   "artifact": ".adversary\\reviews\\gate_20260913-132330.md"
+  },
+  "tests/test_sql_preprocessor_offsets.py": {
+   "sha": "a9bd600879ebe050f32240bcd1cb63c980abcc7d2a11aa8d7207cf98a89a9039",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-132330",
+   "artifact": ".adversary\\reviews\\gate_20260913-132330.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-132330.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 16628, 'completion_tokens': 33620, 'total_tokens': 50248, 'cost': 0.0193042, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0193042, 'upstream_inference_prompt_cost': 0.0024942, 'upstream_inference_completions_cost': 0.01681}, 'completion_tokens_details': {'reasoning_tokens': 31399, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/parser/extractor.py', 'src/jcodemunch_mcp/parser/sql_preprocessor.py', 'src/jcodemunch_mcp/parser/text_offsets.py', 'tests/test_sql_preprocessor_offsets.py']\n\nI've verified the change's implicit claims against the provided bytes:\n\n**1. `strip_jinja` byte-layout preservation (sql_preprocessor.py).** The byte-level pattern `_JINJA_PATTERN_BYTES` finds exactly the same spans as the str-level `JINJA_PATTERN`: the delimiters (`{{`, `}}`, `{%`, `%}`, `{#`, `#}`) are pure ASCII, and UTF-8 continuation/lead bytes (0x80\u20130xBF, 0xC0+) can never be confused with `}` (0x7D) or `{` (0x7B), so lazy `.*?` terminates at identical positions in byte space and char space. The placeholder construction is length-exact for both branches (`n < 9` \u2192 n underscores; else 9 + (n\u22129) spaces), and the newline-restore loop writes only at indices < n. Since tree-sitter parses the stripped bytes and stripped length == original length with `\\n` positions preserved, every `node.start_byte/end_byte` and `start_point` row addresses the real file \u2014 so the `original_bytes[node.start_byte:node.end_byte]` hash slice in extractor.py is in-bounds and addresses real content. Consumers that slice the *stripped* bytes by node offsets get byte-identical results to before (same positions, same content), so no downstream consumer of the old shrunken layout breaks.\n\n**2. `CharToByte`.** Monotonic calls accumulate prefix byte-lengths correctly; decreasing calls reset and recompute from 0 (correct, just O(n)); the `errors=\"replace\"` drift is documented as best-effort and is no worse than the pre-change char-offset behavior. Call order in `extract_dbt_directives` (`start_k, end_k, start_{k+1}, \u2026`) can decrease only when an outer block's end lies past a nested start (nested-directive case) \u2014 the reset path handles that correctly.\n\n**3. `_find_block_end` nesting.** Traced all four test scenarios plus adversarial ones: sibling-after-unclosed (foo\u2192None\u2192m.end(), bar closes at its own tag), nested same-keyword (depth 2\u21921\u21920 closes at outer's own tag), `{% endblock content %}`-style tails (fallback `tag.end()` is still \u2265 old behavior, which matched nothing), and keyword-boundary cases (`\\b` correctly rejects `tests`/`testing` for `test`; `{{ macro }}` never matches since `\\{%` requires `{%`). The `(?P<end>end)?` group correctly classifies `end<kw>` vs `<kw>`.\n\n**4. extractor.py paths.** Both branches of the Jinja `if/else` define `original_bytes` before the parse; the directive-symbol loop runs entirely before the strip, so its `source_bytes[d.byte_offset:\u2026]` hash slice now uses the corrected byte offsets against the real bytes. `line`/`end_line` for tree-sitter symbols are correct because newline positions are preserved.\n\n**5. Manifest.** The new `sql_preprocessor.py` row follows the canonical shape exactly (absolute key, `rel`, `modes.bug` with full sha256, output path, timestamp/model/cost); it is a first entry for that file (no duplicate of extractor.py's row), no `files` wrapper, no relative-keyed row, and the surrounding JSON braces in the staged file are balanced and valid.\n\n**6. Tests.** Traced `test_char_to_byte_matches_prefix_encoding` (including the decreasing-index restart: c2b(3) after c2b(1) \u2192 1 + len(\"\u00e4b\".encode) = 4 = len(\"a\u00e4b\".encode) \u2713), the byte-offset test (13 chars \u2192 16 bytes after `\u00e9`+em-dash \u2713), both nesting tests against the depth machine, and the strip invariants (span reconstruction, `__jinja__` presence only for spans \u2265 9, outside-spans byte identity) \u2014 all consistent with the implementation.\n\nResidual risks I considered and rejected as findings: invalid-UTF-8 offset drift (documented best-effort, pre-existing class), `{% macro %}`-without-a-name skewing depth (broken-input edge, strictly no worse than the old bare `search()` for well-formed files), a hypothetical template-parser consumer slicing a decoded str by `byte_offset` (would contradict the field's name, dataclass contract, and `get_symbol_content`'s byte-slicing read-back \u2014 no evidence in provided bytes), and unseen existing tests asserting the old 9-byte shrink (speculative). None is a real defect introduced or enabled by this diff.\n\nVERDICT: CLEAR"
+ }
+}
