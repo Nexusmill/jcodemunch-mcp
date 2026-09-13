@@ -266,8 +266,13 @@ _TABLE_RE = re.compile(
     rf'(?is)\b(?:FROM|JOIN|INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO|TABLE)\s+(?P<ref>{_QUALIFIED})'
 )
 
-# SELECT list grabs everything between SELECT and FROM (non-greedy across newlines)
-_SELECT_LIST_RE = re.compile(r'(?is)\bSELECT\b\s+(?:DISTINCT\s+)?(?P<list>.+?)\s+\bFROM\b')
+# SELECT list = everything between the first SELECT and the first FROM after it.
+# Two anchored searches, not one lazy pattern: `SELECT\s+(.+?)\s+FROM` gave the
+# backtracker two owners for every whitespace run and went polynomial on
+# whitespace-heavy SQL (untrusted log content, run once per row).
+_SELECT_KW_RE = re.compile(r'(?i)\bSELECT\b')
+_FROM_KW_RE = re.compile(r'(?i)\bFROM\b')
+_DISTINCT_KW_RE = re.compile(r'(?i)\s*DISTINCT\b')
 
 # WHERE/ON/HAVING/GROUP BY/ORDER BY identifier scan
 _PREDICATE_BLOCK_RE = re.compile(
@@ -280,7 +285,9 @@ _QUALIFIED_COL_RE = re.compile(
 )
 
 # Plain column refs in a select list: skip ``*``, function calls, literals.
-_BARE_IDENT_RE = re.compile(rf'(?<![A-Za-z_."]){_IDENT}(?!\s*\()')
+# The identifier must end at a word boundary before the call-paren lookahead
+# is judged, or the engine shortens ``count`` to ``coun`` to dodge the ``(``.
+_BARE_IDENT_RE = re.compile(rf'(?<![A-Za-z_."]){_IDENT}(?![A-Za-z0-9_]|\s*\()')
 
 # Tokens that look like identifiers but are SQL reserved words — never columns.
 _SQL_KEYWORDS = frozenset({
@@ -318,6 +325,27 @@ def _build_record(
         tables=tables,
         columns=columns,
     )
+
+
+def _select_list(sql: str) -> Optional[str]:
+    """The text between the first ``SELECT`` and the first ``FROM`` after it.
+
+    Linear in ``len(sql)``. ``DISTINCT`` directly after ``SELECT`` is dropped.
+    """
+    sel = _SELECT_KW_RE.search(sql)
+    if sel is None:
+        return None
+    frm = _FROM_KW_RE.search(sql, sel.end())
+    if frm is None:
+        return None
+    body = sql[sel.end():frm.start()]
+    if not body[:1].isspace():
+        return None
+    dist = _DISTINCT_KW_RE.match(body)
+    if dist is not None:
+        body = body[dist.end():]
+    body = body.strip()
+    return body or None
 
 
 def _extract_tables(sql: str) -> list[str]:
@@ -368,9 +396,8 @@ def _extract_columns(sql: str, tables: list[str]) -> list[tuple[str, str]]:
             out.append(key)
 
     # Bare identifiers in SELECT list
-    select_match = _SELECT_LIST_RE.search(sql)
-    if select_match:
-        body = select_match.group("list")
+    body = _select_list(sql)
+    if body:
         # Strip qualified refs we already captured; mask them out so the
         # bare-ident regex doesn't double-count the column part.
         masked = _QUALIFIED_COL_RE.sub(" ", body)

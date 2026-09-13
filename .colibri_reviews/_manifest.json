@@ -298,5 +298,29 @@
     "cost": 0.0
    }
   }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\runtime\\sql_log.py": {
+  "rel": "src\\jcodemunch_mcp\\runtime\\sql_log.py",
+  "modes": {
+   "bug": {
+    "sha": "bb50814f99f9f43c1ab42a0237b0701506bbb7b3df34097d5729ba1037309b03",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__runtime__sql_log.py__bug__bb50814f.md",
+    "reviewed_at": "2026-09-13 21:40",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summary, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\runtime\\sql_ingest.py": {
+  "rel": "src\\jcodemunch_mcp\\runtime\\sql_ingest.py",
+  "modes": {
+   "bug": {
+    "sha": "4f456fbfa45317f1d4dc181409c37954a8569c9a5dbf5e464d2b6d1eba95cb0a",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__runtime__sql_ingest.py__bug__4f456fbf.md",
+    "reviewed_at": "2026-09-13 21:40",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summary, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
  }
 }
