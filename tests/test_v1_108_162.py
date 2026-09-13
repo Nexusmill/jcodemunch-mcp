@@ -166,7 +166,10 @@ class TestServerDispatch:
     }
 
     def test_success_is_plain_content_list(self):
-        token_tracker.note_served(["src/dispatch_probe.py::run#function"])
+        # Served UNDER the handoff's repo: the dispatcher attests against the
+        # repo-scoped record (re-audit 2026-09-11), and an id recorded with no
+        # repo never attests a scoped handoff.
+        token_tracker.note_served(["src/dispatch_probe.py::run#function"], repo="owner/name")
         from jcodemunch_mcp import server
         res = asyncio.run(server.call_tool("finalize_handoff", dict(self.ARGS)))
         assert isinstance(res, list)

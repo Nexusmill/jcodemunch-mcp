@@ -5309,6 +5309,24 @@ def _declared_storage_path(name: str, arguments) -> "Optional[str]":
     return value if isinstance(value, str) and value else None
 
 
+def _served_repo_key(repo, storage_path: "Optional[str]") -> "Optional[str]":
+    """The key the served-symbol record is scoped under: the canonical
+    owner/name when the id resolves, else the caller's string as given.
+
+    Symbol ids are repo-relative, so the yield record must remember which
+    repository served each id or a handoff for repo B could cite a symbol
+    retrieved from repo A (#374 contract, re-audit 2026-09-11).
+    """
+    if not isinstance(repo, str) or not repo.strip():
+        return None
+    try:
+        from .tools._utils import resolve_repo
+        owner, rname = resolve_repo(repo, storage_path)
+        return f"{owner}/{rname}"
+    except Exception:  # noqa: BLE001 - an unresolvable repo still scopes by its own name
+        return repo.strip()
+
+
 async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent] | CallToolResult:
     """Handle tool calls."""
     _signal_handshake()
@@ -5903,7 +5921,9 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent] | Cal
                 evidence_refs=arguments["evidence_refs"],
                 profile=arguments.get("profile", "general"),
                 appendices=arguments.get("appendices"),
-                served_ids=_handoff_tracker.served_symbol_ids(),
+                served_ids=_handoff_tracker.served_symbol_ids(
+                    repo=_served_repo_key(arguments.get("repo"), storage_path)
+                ),
             )
         elif name == "digest":
             from .tools.digest import compose_digest
@@ -6886,12 +6906,14 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent] | Cal
             if isinstance(result, dict):
                 if name == "search_symbols":
                     _budget_tracker.note_served(
-                        e.get("id") for e in result.get("results", []) if isinstance(e, dict)
+                        (e.get("id") for e in result.get("results", []) if isinstance(e, dict)),
+                        repo=_served_repo_key(arguments.get("repo"), storage_path),
                     )
                 elif name == "get_ranked_context":
                     _budget_tracker.note_served(
-                        e.get("symbol_id") or e.get("id")
-                        for e in result.get("context_items", []) if isinstance(e, dict)
+                        (e.get("symbol_id") or e.get("id")
+                         for e in result.get("context_items", []) if isinstance(e, dict)),
+                        repo=_served_repo_key(arguments.get("repo"), storage_path),
                     )
                 # Cue-anchored delivery ledger: tell the agent when it is being
                 # handed bytes it already bought this session. Advisory only —

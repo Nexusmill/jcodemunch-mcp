@@ -101,7 +101,13 @@ _SCOPE_ARGS = (
 
 
 def _norm_file(path: str) -> str:
-    return path.replace("\\", "/").lstrip("./")
+    # A literal `./` prefix, never a character class: str.lstrip("./") also
+    # ate the dot of `.github/ci.py` and the `../` of a traversal, so unserved
+    # paths normalised onto served files and passed the broadening.
+    p = path.replace("\\", "/")
+    while p.startswith("./"):
+        p = p[2:]
+    return p
 
 
 def _absence_ref(tool: str, repo: str, query: str, scope: dict) -> str:
@@ -279,6 +285,11 @@ def note_absence(tool: str, repo, query, verdict, arguments=None, truncated=Fals
         "scorer": verdict.get("scorer"),
     }
     with _lock:
+        # Re-insert so a re-confirmed scan is the NEWEST record: assigning an
+        # existing key in place keeps its old position, and the cap below
+        # evicts from the front - the ref just handed out would be the first
+        # to go.
+        _absences.pop(ref, None)
         _absences[ref] = record
         while len(_absences) > _ABSENCE_MAXSIZE:
             _absences.pop(next(iter(_absences)))

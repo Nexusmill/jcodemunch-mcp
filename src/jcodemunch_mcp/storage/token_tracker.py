@@ -89,6 +89,19 @@ PRICING = {
 # In-memory state (process-lifetime cache)
 # ---------------------------------------------------------------------------
 
+def _strip_dot_slash(path: str) -> str:
+    """Forward slashes, minus a literal leading `./` (repeated).
+
+    Not str.lstrip("./"): that is a character class and also strips the dot
+    of `.github/ci.py` and the `../` of a traversal (same class as
+    handoff._norm_file, re-audit 2026-09-11).
+    """
+    p = path.replace("\\", "/")
+    while p.startswith("./"):
+        p = p[2:]
+    return p
+
+
 class _State:
     """Holds the in-memory accumulator for the current process."""
     def __init__(self):
@@ -128,6 +141,10 @@ class _State:
         self._session_response_tokens: int = 0
         # served symbol id -> followed-through flag (insertion-ordered, capped)
         self._yield_served: OrderedDict = OrderedDict()
+        # served symbol id -> the repos it was served under. Symbol ids are
+        # repo-relative, so without this a symbol served while searching repo
+        # A attested a handoff for repo B (#374 contract, re-audit 2026-09-11).
+        self._served_repos: dict[str, set[str]] = {}
         # (tool, args_hash) -> times seen (capped); repeats beyond the first
         # accumulate into _repeat_calls[tool]
         self._call_signatures: OrderedDict = OrderedDict()
@@ -340,8 +357,12 @@ class _State:
                 return 0
             return self._session_response_tokens // self._response_events
 
-    def note_served(self, symbol_ids) -> None:
-        """Record symbol ids served by a ranking/search tool. Thread-safe."""
+    def note_served(self, symbol_ids, repo: Optional[str] = None) -> None:
+        """Record symbol ids served by a ranking/search tool. Thread-safe.
+
+        ``repo`` is the repository the ids were served under; a scoped
+        ``served_symbol_ids(repo=...)`` only returns ids recorded with it.
+        """
         with self._lock:
             for sid in symbol_ids:
                 if not sid:
@@ -349,7 +370,10 @@ class _State:
                 if sid not in self._yield_served:
                     self._yield_served[sid] = False
                     if len(self._yield_served) > _YIELD_SERVED_MAXSIZE:
-                        self._yield_served.popitem(last=False)
+                        evicted, _ = self._yield_served.popitem(last=False)
+                        self._served_repos.pop(evicted, None)
+                if repo:
+                    self._served_repos.setdefault(sid, set()).add(repo)
 
     def note_fetched(self, symbol_ids) -> None:
         """Mark previously served symbol ids as followed through. Thread-safe."""
@@ -358,22 +382,28 @@ class _State:
                 if sid in self._yield_served:
                     self._yield_served[sid] = True
 
-    def served_symbol_ids(self) -> frozenset:
+    def served_symbol_ids(self, repo: Optional[str] = None) -> frozenset:
         """Snapshot of every symbol id served this session (yield record).
 
         The session retrieval record the handoff contract (#374) attests
-        evidence_refs against. Thread-safe.
+        evidence_refs against. With ``repo`` given, only the ids served under
+        that repository - an id recorded with no repo never attests a scoped
+        handoff. Thread-safe.
         """
         with self._lock:
-            return frozenset(self._yield_served.keys())
+            if repo is None:
+                return frozenset(self._yield_served.keys())
+            return frozenset(
+                sid for sid in self._yield_served if repo in self._served_repos.get(sid, ())
+            )
 
     def note_edited_files(self, file_paths) -> None:
         """Mark served symbols in edited files as followed through (edit-through)."""
-        norm = {str(p).replace("\\", "/").lstrip("./") for p in file_paths if p}
+        norm = {_strip_dot_slash(str(p)) for p in file_paths if p}
         if not norm:
             return
         def _touched(sid: str) -> bool:
-            sym_file = sid.split("::", 1)[0].replace("\\", "/").lstrip("./")
+            sym_file = _strip_dot_slash(sid.split("::", 1)[0])
             return any(
                 sym_file == f or sym_file.endswith("/" + f) or f.endswith("/" + sym_file)
                 for f in norm
@@ -1515,9 +1545,9 @@ def avg_response_tokens_per_call() -> int:
     return _state.avg_response_tokens_per_call()
 
 
-def note_served(symbol_ids) -> None:
+def note_served(symbol_ids, repo: Optional[str] = None) -> None:
     """Record symbol ids served by a ranking/search tool (yield tracking)."""
-    _state.note_served(symbol_ids)
+    _state.note_served(symbol_ids, repo=repo)
 
 
 def note_fetched(symbol_ids) -> None:
@@ -1525,9 +1555,9 @@ def note_fetched(symbol_ids) -> None:
     _state.note_fetched(symbol_ids)
 
 
-def served_symbol_ids() -> frozenset:
+def served_symbol_ids(repo: Optional[str] = None) -> frozenset:
     """Every symbol id served this session — the handoff attestation record (#374)."""
-    return _state.served_symbol_ids()
+    return _state.served_symbol_ids(repo=repo)
 
 
 def note_edited_files(file_paths) -> None:

@@ -24,3 +24,7 @@ Telemetry-only module; one real path-binding defect with a live mixed caller, th
 
 **[LOW] `write_pulse` never creates a custom `base_path` root — CONFIRMED** - `line 1233-1247`
 - Failure is swallowed at DEBUG. Add `root.mkdir(parents=True, exist_ok=True)`.
+
+
+## Postscript 2026-09-13 (handoff tranche, cross-file)
+`note_served(ids, repo=)` / `served_symbol_ids(repo=)` now carry the repository each id was served under (`_served_repos`, dropped on eviction) - the handoff attestation was not repo-scoped (see `src__jcodemunch_mcp__handoff.py__bug__65cf7f02.md`, HIGH). Same commit: `note_edited_files` used `str.lstrip("./")` on both sides of its match - the character-class strip the handoff review found in `_norm_file` - replaced by the literal-prefix `_strip_dot_slash`. File now `2d98de709d16817aaaa1cbb623636133e3d355aae4ed46cb5c09a7be8dfb1c55`.

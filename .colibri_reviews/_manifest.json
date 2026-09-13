@@ -406,5 +406,17 @@
     "cost": 0.0
    }
   }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\handoff.py": {
+  "rel": "src\\jcodemunch_mcp\\handoff.py",
+  "modes": {
+   "bug": {
+    "sha": "65cf7f020d7a973eb5f805602c04a08db32dcfdb8e6048452cf73906f367b941",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__handoff.py__bug__65cf7f02.md",
+    "reviewed_at": "2026-09-13 15:05",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summary, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
  }
 }

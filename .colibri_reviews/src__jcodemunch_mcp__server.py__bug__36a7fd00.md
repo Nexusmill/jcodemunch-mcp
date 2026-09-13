@@ -42,3 +42,7 @@ Five real defects, all fixed in the commit carrying this record. The two HIGHs s
 
 ## Remediation postscript (same commit)
 The fixes were applied after this review hashed the bytes above; the file is now `5d84aa174e9c659cb74c3eaaceb0bfce1fa29ab83098389a8069f6b70a129cfd`. TDD: `tests/test_server_reaudit.py` (9 tests) — 7 RED on the old bytes for exactly the five findings (the string-consent, tier-widen, telemetry-path, annotation and auth cases), GREEN after; probes 2 and 5 ALL PASS, probes 1/3/4's remaining FAIL lines are their own bug-precondition checks (now false because the bug is gone) and a `bool("false") is False` language demonstration.
+
+
+## Postscript 2026-09-13 (handoff tranche, cross-file)
+The search_symbols / get_ranked_context yield hook records the repo each served id came from and the finalize_handoff dispatch asks the tracker for the handoff's repo only, both through `_served_repo_key` (canonical owner/name when the id resolves, the caller's string otherwise) - closing the cross-repo attestation hole recorded in `src__jcodemunch_mcp__handoff.py__bug__65cf7f02.md`. File now `3e22e446826b42a2259c0f53fd4893aa6fefc0d0d590a48681b2459362be43b6`.
