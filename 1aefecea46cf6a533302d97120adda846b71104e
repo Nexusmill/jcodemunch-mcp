@@ -1,0 +1,34 @@
+{
+ "type": "CLEAR",
+ "commit": "1aefecea46cf6a533302d97120adda846b71104e",
+ "when": "20260913-170033",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "727990794844f3137140760b85903be74a4715d36218611b8a98e267dce6aff9",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-165331",
+   "artifact": ".adversary\\reviews\\gate_20260913-165331.md"
+  },
+  "src/jcodemunch_mcp/credentials.py": {
+   "sha": "8896d03842a05446a5b8b15ea98a4c126198a201900365d5b1452da1adc0b10a",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-165331",
+   "artifact": ".adversary\\reviews\\gate_20260913-165331.md"
+  },
+  "tests/test_credentials.py": {
+   "sha": "adfe5426973b799ed31a70571fa853172ae1467eb6d23afe83237a64dabb871e",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-165331",
+   "artifact": ".adversary\\reviews\\gate_20260913-165331.md"
+  },
+  "tests/test_credentials_reaudit.py": {
+   "sha": "60d358d897a7403b7fc16748293cc803677de400cdc62254675116d857f944ea",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-165331",
+   "artifact": ".adversary\\reviews\\gate_20260913-165331.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-165331.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 16074, 'completion_tokens': 6592, 'total_tokens': 22666, 'cost': 0.0042746179, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0042746179, 'upstream_inference_prompt_cost': 0.0018059139, 'upstream_inference_completions_cost': 0.002468704}, 'completion_tokens_details': {'reasoning_tokens': 5781, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/credentials.py', 'tests/test_credentials.py', 'tests/test_credentials_reaudit.py']\n\nI attempted several refutation angles against the staged bytes; here is the accounting.\n\n**1. Manifest row shape (doctrine check).** The new `credentials.py` row uses the canonical shape: absolute-path key, `rel` field, `modes.bug` with full sha256, absolute `output` path matching the staged A file `src__jcodemunch_mcp__credentials.py__bug__e044d55f.md`, and sha prefix `e044d55f` consistent with the filename convention of every other row. The file had no prior entry (previous tail row was `cli/hooks.py`), so no duplicate. No wrapper, no relative-keyed row. No finding.\n\n**2. The production change itself.** The only code change is appending `\"JCODEMUNCH_LICENSE_KEY\"` to `CREDENTIAL_ENV_VARS`. Verified against the full staged file: tuple syntax intact (11 entries), `list_recognised_env_vars()` and `keyring_list()` derive from the tuple so they stay consistent, and `resolve_credentials_in_env()` treats the new var exactly like the others \u2014 prefix-gated, fail-closed on missing entry/missing keyring package (early `return` on ImportError is pre-existing behavior, unchanged in reach since the new var is iterated last). The only behavior delta for operators is that a `keyring:` reference in the license key now resolves and that diagnostic surfaces (`config --check`, `keyring list`) now name it \u2014 the intended fix. Non-keyring values are skipped by the same prefix gate, so existing plaintext license keys are untouched.\n\n**3. Round-1 BLOCK (state leak) \u2014 rebuttal verified, not re-raised.** The new autouse fixture in `tests/test_credentials_reaudit.py` both `delenv`s every `CREDENTIAL_ENV_VARS` name via monkeypatch and clears `credentials._resolution_source` before and after every test. I traced monkeypatch's undo semantics for the env writes: both prefixed vars are set via `monkeypatch.setenv`, and `setenv` undo restores the prior (absent) state even though the SUT overwrites `os.environ` directly \u2014 so no post-test env leakage. The rebuttal's claim that the sibling's fixture covers a *second* module instance (`src.jcodemunch_mcp.credentials` vs `jcodemunch_mcp.credentials`) is consistent with the sibling's import line, and the two fixtures between them clear both `_resolution_source` instances and the shared process env; clearing twice is harmless. The fixture is correctly named and scoped.\n\n**4. New test correctness.** Fake keyring returns `\"resolved-\" + service + \"-\" + name` \u2192 `\"resolved-jcodemunch-mcp-groq\"` / `\"resolved-jcodemunch-mcp-lic\"`; assertions match. `entry_name` after `.strip()` of `\"keyring:lic\"` is `\"lic\"`, matching the `_resolution_source` assertion. `fake_keyring` via `monkeypatch.setitem(sys.modules, ...)` restores absence on undo. The sibling's updated `expected` set (11 members) matches the tuple exactly; the comment's \"ten... the eleventh\" arithmetic is correct.\n\n**5. Claims I could not refute from the payload but also cannot confirm:** that `org/license.py` reads the var from `os.environ` at call time after startup resolution (the file isn't in the payload; the fix's efficacy there rests on the re-audit artifacts), that the CHANGELOG entry exists (staged but not shown), and that the row's sha256 matches the staged bytes (not computable here). None of these is contradicted by the visible bytes, and the visible consistency checks (naming, ordering, counts) all pass.\n\nNo defect introduced or enabled by this change set was found; the round-1 finding is verifiably fixed in the staged bytes.\n\nVERDICT: CLEAR"
+ }
+}
