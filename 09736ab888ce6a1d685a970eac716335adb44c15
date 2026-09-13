@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "09736ab888ce6a1d685a970eac716335adb44c15",
+ "when": "20260913-141239",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "0c26bcd8f9eea399c13a6d58101881f48b8172840ec0d9745f78e50ac555cf24",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-141157",
+   "artifact": ".adversary\\reviews\\gate_20260913-141157.md"
+  },
+  "src/jcodemunch_mcp/server.py": {
+   "sha": "4f2a639f11256908bf4a0148e7c781a5fc04062738f54570c1b3aa6ec3d72f85",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-141157",
+   "artifact": ".adversary\\reviews\\gate_20260913-141157.md"
+  },
+  "tests/test_server_reaudit.py": {
+   "sha": "0a5a5eb1dd973c4ef5bfacae36fa4f0872c64214d643e3b5371c8c778341e59e",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-141157",
+   "artifact": ".adversary\\reviews\\gate_20260913-141157.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-141157.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 14757, 'completion_tokens': 15144, 'total_tokens': 29901, 'cost': 0.00978555, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.00978555, 'upstream_inference_prompt_cost': 0.00221355, 'upstream_inference_completions_cost': 0.007572}, 'completion_tokens_details': {'reasoning_tokens': 14211, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/server.py', 'tests/test_server_reaudit.py']\n\n## Adversarial review \u2014 round 2\n\n**Rebuttal verification (round-1 Finding 1, config-state leakage):** The rebuttal is accepted. The quoted `tests/conftest.py` autouse `_reset_global_config` fixture runs `_reset_config_state()` before *and* after every test in the suite, and its teardown **rebinds** `cfg._GLOBAL_CONFIG` to `deepcopy(cfg.DEFAULTS)` rather than mutating it \u2014 which drops both cited mutations: the in-place `_GLOBAL_CONFIG[\"perf_telemetry_enabled\"] = True` (mutated dict object discarded) and `load_config()`'s rebinding of `_GLOBAL_CONFIG`/`_CONFIG_LOADED`. Since conftest-scoped autouse fixtures tear down after module-scoped ones (LIFO), the reset runs even if `_isolated_server` itself leaks. `server.config_module` is the same module object conftest resets. The intra-test `assert _effective_profile() == \"core\"` indeed proves only intra-test effect. Point settled; not re-raised.\n\n**Fresh hunt over the staged hunks:**\n\n1. **`_ensure_tool_schemas` raw-catalog dependency** \u2014 the `or []` guard could silently yield `{}` (disabling all coercion) if `list_tools()` failed to populate `_RAW_CATALOG`. But `test_schemas_cover_the_front_door_and_every_catalog_tool` resets `_RAW_CATALOG = None` and asserts non-empty coverage through the exact code path, so a non-populating `list_tools()` would fail the staged test. The call itself (and its side effects) is identical to the old code; only the consumed return value changed. No new behavior.\n\n2. **`is True` consent gates (`_handle_order`, `_handle_route`)** \u2014 strictly fail-closed. Coerced `\"true\"`\u2192`True` passes; `\"false\"`, `1`, or uncoerced strings are refused. The only behavior regression is for sloppy clients sending non-boolean truthy consent, which is precisely the intended tightening; no legitimate path is broken.\n\n3. **`_declared_storage_path`** \u2014 both call sites (`note_delivered`, `record_tool_latency`) previously took raw `arguments.get(\"storage_path\")`; the change only *narrows* caller control over telemetry paths. For calls that pass no `storage_path` (the common case), behavior is byte-identical (`None` in, `None` out). The residual concern \u2014 a handler honoring an *undeclared* `storage_path` for its primary operation while telemetry now stays at default \u2014 would be pre-existing handler behavior the change doesn't touch, and I have no bytes showing such a tool exists; the staged test's choice of `list_repos` (no declared `storage_path`, no primary use) is consistent with the declared-args contract. Not a finding without a concrete trigger.\n\n4. **Bearer middleware** \u2014 verified no bypass: UTF-8 (with surrogateescape) encoding is injective on header strings, so byte equality \u27fa string equality; no crafted header can collide with `f\"Bearer {token}\"`. Lone surrogates outside the DC80\u2013DCFF range raise `UnicodeEncodeError \u2282 UnicodeError`, which is caught \u2192 401. Starlette header values are latin-1-decoded strs, so the encode cannot fail uncaught. Correct-token behavior unchanged.\n\n5. **`_ANNOTATION_ONLY_WRITERS` += `suggest_corrections`** \u2014 feeds only the annotation set (`_NON_READONLY_TOOLS`), mirroring `check_embedding_drift`; the order gate derives from `_counter.STATE_CHANGING_ACTIONS`, which this change does not alter, so no new gate bypass and no gate tightening that could break dispatch. Annotation change is the disclosure fix itself.\n\n6. **Manifest row** \u2014 absolute key, `rel`, `modes` table, full sha256, single entry for a file that had none, wrapperless: canonical shape per doctrine. No duplicate, no wrapper, no relative key. Trailing no-newline is pre-existing on both sides.\n\n7. **Tests** \u2014 the route/order probes are self-validating (positive precondition asserted before the negative case); the telemetry probe enables the flag via both env and config so it is not vacuously green unless the plumbing is broken, which the green suite run contradicts. Fixture restores all four server globals it touches.\n\nNo defect introduced or enabled by this change set survived verification.\n\nVERDICT: CLEAR"
+ }
+}
