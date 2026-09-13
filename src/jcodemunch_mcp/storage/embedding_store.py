@@ -444,17 +444,25 @@ class EmbeddingStore:
             conn.close()
 
     def delete_many(self, symbol_ids: list[str]) -> None:
-        """Remove embeddings for specific symbols (e.g. after incremental reindex)."""
-        if not symbol_ids:
+        """Remove embeddings for specific symbols (e.g. after incremental reindex).
+
+        Chunked at _GET_MANY_CHUNK like get_many: one IN (...) with every id
+        as a bound parameter raised sqlite3.OperationalError ("too many SQL
+        variables") past SQLITE_LIMIT_VARIABLE_NUMBER. One transaction.
+        """
+        ids = [s for s in dict.fromkeys(symbol_ids or ()) if s]
+        if not ids:
             return
         conn = self._connect()
         try:
             conn.execute("BEGIN")
-            placeholders = ",".join("?" * len(symbol_ids))
-            conn.execute(
-                f"DELETE FROM symbol_embeddings WHERE symbol_id IN ({placeholders})",
-                symbol_ids,
-            )
+            for start in range(0, len(ids), _GET_MANY_CHUNK):
+                chunk = ids[start:start + _GET_MANY_CHUNK]
+                placeholders = ",".join("?" * len(chunk))
+                conn.execute(
+                    f"DELETE FROM symbol_embeddings WHERE symbol_id IN ({placeholders})",
+                    chunk,
+                )
             conn.execute("COMMIT")
             self._invalidate_matrix()
         except Exception:
