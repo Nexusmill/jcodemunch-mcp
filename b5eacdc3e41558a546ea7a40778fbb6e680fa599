@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "b5eacdc3e41558a546ea7a40778fbb6e680fa599",
+ "when": "20260913-162718",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "1b70a411d94241b1a6a6270337f54ec4a4cdb9029431e7ab8587a34e59e46227",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-162047",
+   "artifact": ".adversary\\reviews\\gate_20260913-162047.md"
+  },
+  "src/jcodemunch_mcp/agent_selector.py": {
+   "sha": "c11625e2e297c6e843dc83811349f333ad6bad9b30d2f5604b866366da25ea9d",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-162047",
+   "artifact": ".adversary\\reviews\\gate_20260913-162047.md"
+  },
+  "tests/test_agent_selector_reaudit.py": {
+   "sha": "ca889e9ac43dc4c848d66965d02595a161b4035ab80fa146026a5d979f32f8d0",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-162047",
+   "artifact": ".adversary\\reviews\\gate_20260913-162047.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-162047.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 18874, 'completion_tokens': 20778, 'total_tokens': 39652, 'cost': 0.0132201, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0132201, 'upstream_inference_prompt_cost': 0.0028311, 'upstream_inference_completions_cost': 0.010389}, 'completion_tokens_details': {'reasoning_tokens': 19900, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/agent_selector.py', 'tests/test_agent_selector_reaudit.py']\n\nI verified each of the three fixes against the staged bytes, the test arithmetic, and the manifest doctrine.\n\n**Fix 1 \u2014 `_dict_block` / `resolve_provider_models`:** Traced the failure claim against the old code: `\"anthropic\" in \"anthropic-models-here\"` is indeed `True` (substring), then the subscript raises TypeError; the thresholds/weights merges raised on the same shapes. The new `_dict_block` returns `{}` with a warning naming the key for non-dict/None, and `resolve_provider_models` now guards non-dict `self.providers`, non-dict/empty per-provider entries (warning + defaults). I checked the behavior deltas: an empty custom provider entry previously returned `{}` \u2192 `_resolve_tier_model` hit `next(iter({}.values()))` \u2192 StopIteration crash; a list entry previously hit `'list' has no attribute 'values'`. Both now fall back to defaults loudly \u2014 strictly better, no legitimate configuration regressed (there was no working \"empty provider\" config before). The `isinstance(self.providers, dict)` guard covers direct construction. No other consumer of `cfg.providers` exists in the file.\n\n**Fix 2 \u2014 cross-project boundary:** Verified the new predicate (`norm == root_str` or `norm.startswith(root_str + \"/\")` after both sides are slash-normalized) against every case class: sibling prefixes (`/repo/proj2`, `/repo/project`) now correctly flag cross-project; genuinely-inside paths (trailing-slash root, nested, backslash, mixed separators) keep the old not-cross-project result; drive-root and relative/absolute mismatches behave identically to before or more correctly. No new false positives for inside-files beyond pre-existing case-sensitivity (unchanged). Dormant per the rebuttal (server builds `ComplexitySignals` directly) \u2014 fixed against the function's contract, and the change introduces no new caller-visible regression.\n\n**Fix 3 \u2014 early return in `route()`:** Verified the claim: `_model_tier` iterates `models.items()` and returns the first match; google defaults map medium == high == `\"gemini-2.5-pro\"`, so old code read a high-tier current model as medium and prompted a step-up to the identical string. The early return is placed after the `not current_model` guard and before the tier lookup, inside manual mode only; `selectedModel=current_model` equals `recommended` by the guard's own condition. I hunted for legitimate prompts it could suppress: any prompt in that state would recommend the model already running (step-up) or \"a lighter model like <current>\" (step-down) \u2014 nonsense in every reachable case, including fallback-tier and shared-string custom provider configs. The now-unreachable `unique_models <= 1` check is retained dead code, harmless.\n\n**Tests:** I independently reproduced the author's RED/GREEN arithmetic: on the old bytes, the 4 config rows fail (2 assertion, 2 TypeError), 3 sibling rows fail, the mixed-separator inside row fails, and the google shared-model row prompts \u2014 9 RED; the 3 same-separator inside rows and the real anthropic step-up stay green \u2014 4 controls. Matches the rebuttal exactly. I traced each test against the new code; assertions hold (warning messages contain the key via `getMessage()`, `resolve_provider_models` returns the anthropic defaults, the google case proceeds, the anthropic case prompts and names opus in `prompt_text`).\n\n**Manifest:** One new row for `agent_selector.py` \u2014 absolute key, `rel`, `modes` table, full sha256, output path matching the staged review md (`...__bug__7345dd40.md`, consistent with the sha prefix). No duplicate entry for the file (40 total entries, no duplicates), no files wrapper, no relative-keyed rows. Missing trailing newline is pre-existing on both sides of the diff. Canonical shape per doctrine.\n\nNo caller/signature breaks (`from_config`, `route`, `extract_signals_from_index` signatures unchanged), no new state or ordering hazards, no security surface added (warnings log type names and the provider name from the user's own config, not values).\n\nVERDICT: CLEAR"
+ }
+}
