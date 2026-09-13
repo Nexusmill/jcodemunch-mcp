@@ -1,0 +1,34 @@
+{
+ "type": "CLEAR",
+ "commit": "c5a6f7ec417da6321f9bea7a96e1cda5a43bf957",
+ "when": "20260913-150454",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "6c96064e69f1b4251532d89b83a7e96c50958749c76e315150f300b8216eeafb",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-145957",
+   "artifact": ".adversary\\reviews\\gate_20260913-145957.md"
+  },
+  "src/jcodemunch_mcp/tools/assemble_task_context.py": {
+   "sha": "4ba903c4f77cb47ae418071a52168fff050309c4203c23eec512fc360ac33524",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-145957",
+   "artifact": ".adversary\\reviews\\gate_20260913-145957.md"
+  },
+  "src/jcodemunch_mcp/tools/digest.py": {
+   "sha": "9ca684fcfb7c2ee826d55e73c1dfbe5a8f405c083cb5bc18927e93514f9f3472",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-145957",
+   "artifact": ".adversary\\reviews\\gate_20260913-145957.md"
+  },
+  "tests/test_assemble_task_context_reaudit.py": {
+   "sha": "fbb28852755a9754c9801b76ee4840a7fb73af12957b7bf3c5ad87bcd2033688",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-145957",
+   "artifact": ".adversary\\reviews\\gate_20260913-145957.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-145957.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 27834, 'completion_tokens': 26145, 'total_tokens': 53979, 'cost': 0.0172476, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0172476, 'upstream_inference_prompt_cost': 0.0041751, 'upstream_inference_completions_cost': 0.0130725}, 'completion_tokens_details': {'reasoning_tokens': 25224, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/tools/assemble_task_context.py', 'src/jcodemunch_mcp/tools/digest.py', 'tests/test_assemble_task_context_reaudit.py']\n\nHunted through the four staged files for defects the change introduces or enables. What I verified against the bytes:\n\n**1. Round-1 finding (cross-repo accounting) \u2014 rebuttal verified, settled.** The staged block now captures `delivered = _add_entry(...)`, appends `\"cross_repo\"` to `stages_run` only when the layer actually attempted delivery, and appends it to `stages_without_entries` on refusal. The `elif repos: budget_hit = True` branch adds nothing to `stages_run`. Traced the tight-budget path in `test_cross_repo_layer_refused_for_budget_is_named_too`: anchor entry added (first-entry-always-added guard), layer payload (~4000-char edge \u2192 tokens \u226b 1) refused with `entries` non-empty \u2192 `budget_hit=True`, `cross_repo` lands in both `stages_run` and `stages_without_entries`. The monkeypatched `lambda **kw` matches the keyword-only call site, and the in-function `from .get_cross_repo_map import ...` picks up the patched module attribute. Invariant holds.\n\n**2. Orientation stage.** `compose_digest` exists with the exact signature used (`repo` positional, `persist_state` keyword-only, default `True` \u2014 so the MCP wrapper/CLI paths are behaviorally unchanged). The payload keys read (`briefing`, `structured.delta.files`, `structured.hotspots`, `structured.dead_code`) all match `compose_digest`'s actual return shape, including the absent-delta first-session case (`or {}` guards) and the `delta={\"error\": ...}` case (`_render_markdown` also suppresses it). `persist_state=False` leaves `_read_state` intact and skips only `_write_state` \u2014 the test pins both directions.\n\n**3. Budget accounting.** Traced `test_budget_drop_is_flagged_not_silent`'s tight run stage by stage: anchor delivered (first entry), callers/callees/blast refused (payloads \u2265 ~10 tokens > the 1-token slack), runtime empty \u2014 all four flagged; `budget_exhausted` set by both the `_add_entry` refusal and the loop-break guard. Partial delivery (stage delivers some entries, later one refused) correctly stays out of `stages_without_entries` while `budget_hit` still fires \u2014 consistent with the documented semantics. The unchanged `and entries` first-entry override is pre-existing and the flag's contract (\"refused, or never ran\") honestly excludes it.\n\n**4. Savings ledger.** `_collect_files` recursion is terminating (strings/ints are no-ops), `sym_by_id` lookups only fire on real symbol ids, and the `file_sizes`-miss fallback to per-symbol `byte_length` sums is a floor, i.e. the failure direction is undercount, not overcount. Both ledger tests exercise the real path (no mocking of `file_sizes`) and the author reports them green on these bytes; the round-1 full suite (8005 passed) already ran on bytes containing this ledger. The orientation entry's `changed_files` list (key `changed_files`, not `file`) isn't collected \u2014 a conservative undercount on explore-intent telemetry, not a caller-visible break.\n\n**5. Manifest.** Exactly one new row, absolute key, `rel` + `modes.bug` with full sha256, no duplicate for a file already rowed, no wrapper, and the referenced output `.md` is staged alongside (`A .colibri_reviews/src__jcodemunch_mcp__tools__assemble_task_context.py__bug__d84e593a.md`). The sha recording the audited snapshot with the post-fix sha docketed in the review record postscript is the author's stated convention and not one of the doctrine's enumerated findings.\n\n**6. Callers/contracts.** Both public surfaces changed additively only: `assemble_task_context`'s response gains keys (none removed; the orientation entry keeps the same key names the old dead code would have emitted), `compose_digest` gains a default-True parameter. No import cycles (all sub-tool imports are in-function). No other reference to the old nonexistent `digest` name was touched or left newly broken by this change.\n\nNothing the change introduces or enables breaks a caller, corrupts state, misleads a reader, or crashes a path the tests don't already pin.\n\nVERDICT: CLEAR"
+ }
+}
