@@ -5980,7 +5980,12 @@ def _parse_sql_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
                 content_hash=c_hash,
             ))
 
+        # strip_jinja preserves the byte layout, so tree-sitter offsets below
+        # address the real file; hash the REAL bytes, not the placeholders.
+        original_bytes = source_bytes
         source_bytes = strip_jinja(source_bytes)
+    else:
+        original_bytes = source_bytes
 
     try:
         parser = _get_parser("sql")
@@ -6104,7 +6109,7 @@ def _parse_sql_symbols(source_bytes: bytes, filename: str) -> list[Symbol]:
                 docstring = _collect_docstring(doc_node)
 
                 c_hash = compute_content_hash(
-                    source_bytes[node.start_byte:node.end_byte]
+                    original_bytes[node.start_byte:node.end_byte]
                 )
 
                 sym = Symbol(
