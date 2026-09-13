@@ -1,0 +1,34 @@
+{
+ "type": "CLEAR",
+ "commit": "ec07e20e71a71e435fbdb908aaecd218473f3777",
+ "when": "20260913-124703",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "76199fa2112043fafe94684179322730ce4e645839f9d42f2419fc4800f178d5",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-124656",
+   "artifact": ".adversary\\reviews\\gate_20260913-124656.md"
+  },
+  "src/jcodemunch_mcp/enrichment/lsp_bridge.py": {
+   "sha": "9981f230474db9f3af097524771b4b37afe6ba8cf0c37c838e2725d61b910da2",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-124656",
+   "artifact": ".adversary\\reviews\\gate_20260913-124656.md"
+  },
+  "tests/_fake_lsp_server.py": {
+   "sha": "60f134caf7609912c969d020997df695e60af9c567b3375b0e6f6e6ae981da8a",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-124656",
+   "artifact": ".adversary\\reviews\\gate_20260913-124656.md"
+  },
+  "tests/test_lsp_bridge_process.py": {
+   "sha": "787bd9acd6a981f1781c9d20103b6e31508a64b825168bcd06f375b7c2fd945b",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-124656",
+   "artifact": ".adversary\\reviews\\gate_20260913-124656.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-124656.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 23280, 'completion_tokens': 16412, 'total_tokens': 39692, 'cost': 0.011698, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.011698, 'upstream_inference_prompt_cost': 0.003492, 'upstream_inference_completions_cost': 0.008206}, 'completion_tokens_details': {'reasoning_tokens': 15532, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/enrichment/lsp_bridge.py', 'tests/_fake_lsp_server.py', 'tests/test_lsp_bridge_process.py']\n\n## Adversarial review\n\n**Manifest row** (`_manifest.json`): the new `lsp_bridge.py` entry is the first for that file (no pre-existing key duplicated), absolute-path keyed, with `rel`, a `modes.bug` table, full 64-hex sha, absolute `output` path \u2014 exactly the canonical store shape per doctrine. JSON comma/brace structure in the staged full file closes correctly. Not a finding.\n\n**`_read_message` contract change (None \u2192 `{}` for malformed frames):** verified against its only caller. `{}` yields `rid is None` \u2192 `continue` in `_read_loop`, so no mis-routing into `_pending`. The \"stray blank line before any header\" `continue` only fires when `headers` is empty, so a normal frame (header line, terminating blank, body) still breaks correctly and `content_length` parses; `ValueError` on garbage Content-Length degrades to a skipped frame rather than killing the reader (the old code crashed the thread on `int(\"abc\")`). Truncated-body read still returns None (EOF semantics). Sound.\n\n**`_read_loop` rework:** local `process` capture is set before the thread starts and `_get_server` never restarts the same `LSPServer` instance (it constructs a fresh one after `stop()`), so no stale-reader-drains-new-`_pending` path exists. Server\u2192client frames (`method` present) are declined with the server's own id and never consume a client pending slot \u2014 the colliding-id test confirms this. Error responses (`error`, no `method`) still route as `result=None` \u2192 caller failure, matching old semantics. The end-of-loop drain runs on every in-loop exit path (EOF, exception-`break`, `_shutdown`), since it sits after the `while`; only an exception raised *outside* the `_read_message` try can skip it.\n\n**Reader decline `_write` hazard, examined and rejected as a triggerable defect:** if `stop()` nulls `self._process` exactly while the reader thread is processing a buffered server\u2192client request, `self._process.stdin` in `_write` raises `AttributeError`, which the `(BrokenPipeError, OSError)` catch does not cover, escaping the thread and skipping the fail-fast drain. However, in this repo's shipped call graph `resolve_references`/`shutdown` are driven from a single thread (no request is ever in flight during `stop()`), and the dead-server restart path reaches `stop()` only seconds after the crash, by which time the reader has already quiesced to a blocking `readline` awaiting EOF. Latent hardening nit, not a shippable defect.\n\n**`stop()` gating on `_initialized`:** correct \u2014 an uninitialized server gets `terminate()` only; the silent-handshake test confirms single-timeout teardown. `start()` resets `_shutdown`, and the stderr drain thread started before `_initialize` gets EOF after terminate.\n\n**`_write` serialization:** `_write_lock` is never held across `event.wait`, so the reader's decline write cannot deadlock against a waiting caller. `_drain_stderr` handles `_process is None` and swallows exceptions; the 8 MB flood test validates the pipe no longer stalls requests.\n\n**Resolved-path launch (`_get_server`):** `[resolved, *command[1:]]` preserves args; CreateProcess launches a fully-qualified `.cmd` where the bare PATHEXT name fails; list-form Popen handles spaces; no user-controlled args reach the shim (injection-free). Argument contracts with `LSPServer.__init__`, `goto_definition`, and the enrich entry points are unchanged.\n\n**Tests:** the fake-server mode matrix actually exercises each claimed misbehaviour (flood-before-answer, stray line, bad JSON body, die-without-answer, colliding-id server request, silent handshake); the FIFO pipe ordering the colliding-id probe relies on is genuine; the die-test's drain-before-registration flake is impossible because registration precedes the write that triggers the server's exit. Unused `tempfile` import is style only.\n\nNo broken call sites, no contract breaks, no money/security exposure, manifest canonical.\n\nVERDICT: CLEAR"
+ }
+}
