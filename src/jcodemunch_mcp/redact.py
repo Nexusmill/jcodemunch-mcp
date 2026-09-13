@@ -64,8 +64,10 @@ _PATTERNS: list[tuple[str, re.Pattern]] = [
     # Require the `Authorization` header prefix — matching a bare `Bearer`
     # produced false positives on prose/docstrings containing the word
     # (audit finding F9).
+    # The header key and the value may each be quoted (JSON / dict reprs):
+    # `"Authorization": "Bearer ..."`.
     ("bearer_token", re.compile(
-        r"(?i:authorization)\s*[:=]\s*Bearer\s+(?P<secret>[A-Za-z0-9_\-\.]{20,})"
+        r"(?i:authorization)[\"']?\s*[:=]\s*[\"']?Bearer\s+(?P<secret>[A-Za-z0-9_\-\.]{20,})"
     )),
     # GitHub personal access tokens (ghp_, gho_, ghu_, ghs_, ghr_)
     ("github_token", re.compile(
@@ -91,9 +93,26 @@ _PATTERNS: list[tuple[str, re.Pattern]] = [
     ("slack_token", re.compile(
         r"(?P<secret>xox[bpasor]-[A-Za-z0-9\-]{10,})"
     )),
-    # Private key blocks (PEM)
+    # Private key blocks (PEM): the WHOLE block - banner, base64 body and END
+    # banner. Matching the opening banner alone left the key material in the
+    # output. PKCS#8 encrypted keys are a distinct banner. The body is a
+    # tempered span - any character except the start of a `-----` banner -
+    # because a bare lazy `.*?` is linear per ATTEMPT, not per sub(): every
+    # BEGIN banner lacking an END walked to end of text, so a file of repeated
+    # banners cost O(banners x length), and a stray BEGIN swallowed everything
+    # up to the next real key's END. No real key body contains `-----`; a block
+    # missing its END banner (or interrupted by another banner) is left to the
+    # generic patterns rather than swallowing the rest of the text.
     ("private_key", re.compile(
-        r"(?P<secret>-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----)"
+        r"(?P<secret>-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"
+        r"(?:(?!-----).)*?-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----)",
+        re.DOTALL,
+    )),
+    # PGP ASCII-armoured private-key exports (gpg --export-secret-keys --armor).
+    ("pgp_private_key", re.compile(
+        r"(?P<secret>-----BEGIN PGP PRIVATE KEY BLOCK-----"
+        r"(?:(?!-----).)*?-----END PGP PRIVATE KEY BLOCK-----)",
+        re.DOTALL,
     )),
     # Generic high-entropy API key patterns (key=... or api_key=...)
     # Requires 32+ chars of high-entropy content to reduce false positives
@@ -181,7 +200,7 @@ def redact_dict(data: Any, _depth: int = 0) -> tuple[Any, int]:
         # asked to scrub. Collapse every scalar/container to a sentinel; the
         # prior 16-char length gate let short high-signal prefixes (e.g. an
         # AWS access-key prefix) slip through (audit finding F10).
-        if isinstance(data, (str, dict, list)):
+        if isinstance(data, (str, dict, list, tuple)):
             return "[REDACTED:depth_exceeded]", 1
         return data, 0
 
@@ -214,12 +233,14 @@ def redact_dict(data: Any, _depth: int = 0) -> tuple[Any, int]:
             total += count
         return result, total
 
-    if isinstance(data, list):
+    if isinstance(data, (list, tuple)):
         result_list = []
         for item in data:
             redacted, count = redact_dict(item, _depth + 1)
             result_list.append(redacted)
             total += count
+        if isinstance(data, tuple):
+            return tuple(result_list), total
         return result_list, total
 
     if isinstance(data, str) and len(data) >= 16:

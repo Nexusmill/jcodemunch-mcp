@@ -382,5 +382,17 @@
     "cost": 0.0
    }
   }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\redact.py": {
+  "rel": "src\\jcodemunch_mcp\\redact.py",
+  "modes": {
+   "bug": {
+    "sha": "86a1e34effcbb0f7a825d2d0f78e4a2796b459e5a79f82578e58716c637eadf8",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__redact.py__bug__86a1e34e.md",
+    "reviewed_at": "2026-09-13 14:05",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summary, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
  }
 }
