@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "4dd99950202a79ab72cb2e1cdb76e6f092f0873b",
+ "when": "20260913-154938",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "540d426831bfaafbae58b54d8364a8bf3cf040031431bbb49dc54925c7933dc8",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-154543",
+   "artifact": ".adversary\\reviews\\gate_20260913-154543.md"
+  },
+  "src/jcodemunch_mcp/service_installer.py": {
+   "sha": "10b50ad1a7afcdfa9dffcba798ca2bb74f88cde16b4c848e83711e45c1601a08",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-154543",
+   "artifact": ".adversary\\reviews\\gate_20260913-154543.md"
+  },
+  "tests/test_service_installer_reaudit.py": {
+   "sha": "d84835b3d75577a155432dbd0b0a33ce68fc8fe63249b51c47f0ebfb2d5d8d78",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-154543",
+   "artifact": ".adversary\\reviews\\gate_20260913-154543.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-154543.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 16818, 'completion_tokens': 25610, 'total_tokens': 42428, 'cost': 0.0153277, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0153277, 'upstream_inference_prompt_cost': 0.0025227, 'upstream_inference_completions_cost': 0.012805}, 'completion_tokens_details': {'reasoning_tokens': 24854, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/service_installer.py', 'tests/test_service_installer_reaudit.py']\n\n## Verification against the bytes\n\n**Fix 1 (secret exclusion).** `_forwarded_env()` (service_installer.py:71-81) is now the single source feeding both `_systemd_env_lines()` and `_launchd_env_xml()`; both former raw `os.environ` loops are gone. `_is_secret_env()` checks `credentials.CREDENTIAL_ENV_VARS` (imported, not duplicated), `JCODEMUNCH_LICENSE_KEY` explicitly, and the suffix rule \u2014 `endswith` on a tuple is valid Python, and the `_PASS`/`_KEY` suffixes require the underscore, so `JCODEMUNCH_BYPASS`-style names don't false-positive. The launchd `PATH` forwarding is preserved via `extra=(\"PATH\",)` and `PATH` can't match the secret rule. The Windows path never forwarded env and is untouched, as claimed. The lazy import inside `_is_secret_env` is call-time, but the credentials module demonstrably imports (test 2 imports it directly), so no new failure path on the tested configurations.\n\n**Fix 2 (systemd newline injection).** Values are now written as `Environment=\"{key}={escaped}\"` with `\\` \u2192 `\\\\`, `\"` \u2192 `\\\"` (backslash escaped first, so no double-escaping), `%` \u2192 `%%` (correct for systemd specifier expansion in `Environment=`), and any value containing `\\n`/`\\r` is dropped with a warning, not mangled \u2014 the test asserts the drop and `unit.count(\"[Service]\") == 1`. launchd values remain XML-escaped where newlines are legal data, matching its docstring.\n\n**`_restrict()`.** Applied after write, before daemon-reload/load; `OSError` swallowed at debug. On Windows `os.chmod(0o600)` is a read-only-bit no-op that doesn't raise, so the POSIX-only mode test with `skipif(os.name == \"nt\")` is coherent. Since secrets no longer enter the file, the write\u2192chmod window carries only non-secret content.\n\n**Tests.** I traced all five against the staged bytes: the escaping assertion in `test_forwarded_values_are_quoted_and_escaped_for_systemd` matches the code's replace chain exactly; the fixture's `staticmethod(lambda: tmp_path)` patch of `Path.home`, `shutil.which`, and `subprocess.run` stubs cover every OS call in both installers; `_log_dir()` resolves via the patched `CODE_INDEX_PATH`. No test asserts anything the staged code doesn't produce.\n\n**Manifest.** One new row, absolute key, `rel`, `modes` table, full 64-hex sha, output path matching the staged `.colibri_reviews/src__jcodemunch_mcp__service_installer.py__bug__8a09ffb6.md`; no duplicate key for service_installer.py anywhere in the file, no wrapper, no relative keys; brace structure in the diff and the full staged file is balanced JSON; missing trailing newline is pre-existing.\n\n**Adjacent vectors I checked and am deliberately NOT raising** (pre-existing, untouched, not worsened by this diff): `log_dir` is still interpolated raw into both templates (`StandardOutput=append:{log_dir}/...` and the launchd `<string>{log_dir}/...` without `_xml_escape`), and the env *key* is not newline-sanitized the way the value now is \u2014 both are reachable only via the user's own `CODE_INDEX_PATH`/env names and behave identically on the old bytes.\n\nNo defect introduced or enabled by this change set.\n\nVERDICT: CLEAR"
+ }
+}
