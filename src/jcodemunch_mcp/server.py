@@ -1115,13 +1115,18 @@ def _build_language_enum() -> list[str]:
 async def _ensure_tool_schemas() -> dict[str, dict]:
     """Lazy-initialize the tool name → inputSchema lookup for type coercion.
 
-    Uses our own list_tools() — no coupling to private MCP SDK internals.
+    Built from the RAW catalog (every tool the server can dispatch), not from
+    the profile-filtered list_tools() output: coercion and validation must not
+    depend on which tools a session happens to see. Building from list_tools()
+    left the hidden front door (order/route) with no schema - so a string
+    "false" for allow_state_change read as consent - and left any tool made
+    visible later by set_tool_tier unvalidated for the rest of the process.
     Populated once on the first tool call, then cached for the process lifetime.
     """
     global _TOOL_SCHEMAS
     if _TOOL_SCHEMAS is None:
-        tools = await list_tools()
-        _TOOL_SCHEMAS = {t.name: t.inputSchema for t in tools if t.inputSchema}
+        await list_tools()  # populates _RAW_CATALOG as a side effect
+        _TOOL_SCHEMAS = {t.name: t.inputSchema for t in (_RAW_CATALOG or []) if t.inputSchema}
     return _TOOL_SCHEMAS
 
 
@@ -1178,6 +1183,7 @@ async def list_tools() -> list[Tool]:
 # annotations otherwise derive from one list.)
 _ANNOTATION_ONLY_WRITERS: frozenset[str] = frozenset({
     "check_embedding_drift",  # reports by default; force=true re-pins the canary
+    "suggest_corrections",    # reports by default; apply_weights=true persists tuning.jsonc
 })
 
 _NON_READONLY_TOOLS: frozenset[str] = _counter.STATE_CHANGING_ACTIONS | {
@@ -5103,7 +5109,9 @@ async def _handle_order(arguments: dict) -> list[TextContent] | CallToolResult:
     args = arguments.get("args") or {}
     if not isinstance(args, dict):
         return [TextContent(type="text", text=json.dumps({"error": "order 'args' must be an object."}, indent=2))]
-    allow = bool(arguments.get("allow_state_change", False))
+    # Schema coercion has already turned "true"/"false" strings into booleans
+    # and rejected anything else; only a real True is consent.
+    allow = arguments.get("allow_state_change", False) is True
     err = _counter.order_gate(action, _catalog_names(), allow)
     if err is not None:
         return [TextContent(type="text", text=json.dumps({"error": err, "tool": "order"}, indent=2))]
@@ -5138,7 +5146,7 @@ async def _handle_route(arguments: dict) -> list[TextContent] | CallToolResult:
     if not task or not isinstance(task, str):
         return [TextContent(type="text", text=json.dumps({"error": "route requires a 'task' string."}, indent=2))]
     repo = arguments.get("repo")
-    execute = bool(arguments.get("execute", False))
+    execute = arguments.get("execute", False) is True
     names = _catalog_names()
     recs = _counter.classify_intent(task, names)
     if not recs:  # fall back to catalog search when no curated rule matched
@@ -5284,6 +5292,21 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent] | CallToolR
     through) so every route into the dispatcher passes the cap.
     """
     return _enforce_response_cap(name, await _call_tool_impl(name, arguments))
+
+
+def _declared_storage_path(name: str, arguments) -> "Optional[str]":
+    """A caller-supplied storage_path, but only for tools that DECLARE it.
+
+    Telemetry (mkdir + sqlite) persists against the store a call names; read
+    from any call, an undeclared key let a caller point that write at an
+    arbitrary directory. Tools that do not declare storage_path use the
+    configured store.
+    """
+    if not isinstance(arguments, dict):
+        return None
+    declared = _declared_arg_keys(name) or frozenset()
+    value = arguments.get("storage_path") if "storage_path" in declared else None
+    return value if isinstance(value, str) and value else None
 
 
 async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent] | CallToolResult:
@@ -6876,7 +6899,7 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent] | Cal
                 # docs/prd-cue-anchored-delivery.md).
                 _repeats = _budget_tracker.note_delivered(
                     _delivery_entries(name, result),
-                    base_path=arguments.get("storage_path"),
+                    base_path=_declared_storage_path(name, arguments),
                 )
                 if _repeats:
                     result.setdefault("_meta", {})["already_delivered"] = {
@@ -7029,7 +7052,7 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent] | Cal
             # reads tool_calls and ranking_events through one base path, so a row
             # written to the default while the reader looks in a named store is
             # invisible to the only thing that consumes it.
-            _store_arg = arguments.get("storage_path") if isinstance(arguments, dict) else None
+            _store_arg = _declared_storage_path(name, arguments)
             record_tool_latency(
                 name, duration_ms, ok=_call_ok, repo=_repo_arg, base_path=_store_arg,
             )
@@ -7259,7 +7282,15 @@ def _make_auth_middleware():
     class BearerAuthMiddleware(BaseHTTPMiddleware):
         async def dispatch(self, request, call_next):
             auth = request.headers.get("authorization", "")
-            if not hmac.compare_digest(auth, f"Bearer {token}"):
+            # compare_digest on str raises TypeError for non-ASCII input; a
+            # malformed header must be a 401, not an unhandled exception.
+            try:
+                authorized = hmac.compare_digest(
+                    auth.encode("utf-8", "surrogateescape"), f"Bearer {token}".encode("utf-8"),
+                )
+            except (TypeError, UnicodeError):
+                authorized = False
+            if not authorized:
                 return JSONResponse(
                     {"error": "Unauthorized. Set Authorization: Bearer <JCODEMUNCH_HTTP_TOKEN> header."},
                     status_code=401,
