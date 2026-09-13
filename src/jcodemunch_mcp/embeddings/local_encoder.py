@@ -16,6 +16,7 @@ The encoder lazily downloads the model on first call to ``encode_batch()`` if
 import logging
 import os
 import sys
+import threading
 import unicodedata
 from pathlib import Path
 from typing import Optional
@@ -31,6 +32,11 @@ VOCAB_FILENAME = "vocab.txt"
 TOKENIZER_CONFIG = "tokenizer_config.json"
 MODEL_DIM = 384
 MAX_SEQ_LENGTH = 256
+# BERT's WordpieceTokenizer max_input_chars_per_word (HuggingFace default):
+# a token longer than this is one [UNK]. Without it the per-position backoff
+# below is worse than quadratic in the token length - 4 s for a 4,000-char
+# hex/CJK/minified run, 27 s for 8,000 - on ordinary repository content.
+_MAX_INPUT_CHARS_PER_WORD = 100
 
 _HF_BASE_URL = "https://huggingface.co"
 
@@ -173,6 +179,8 @@ class WordPieceTokenizer:
         """Segment a single token into WordPiece sub-tokens."""
         if token in self.vocab:
             return [self.vocab[token]]
+        if len(token) > _MAX_INPUT_CHARS_PER_WORD:
+            return [self.unk_id]
 
         ids: list[int] = []
         start = 0
@@ -244,15 +252,30 @@ class WordPieceTokenizer:
 
 _session = None
 _tokenizer: Optional[WordPieceTokenizer] = None
+# The server dispatches embed_repo / semantic search_symbols through
+# asyncio.to_thread, so two overlapping tool calls reach the lazy init on
+# real threads. One lock, double-checked; the pair is published tokenizer
+# FIRST and session last; the fast path returns only a complete pair.
+_session_lock = threading.Lock()
 
 
 def _get_session():
     """Return the cached ONNX InferenceSession, creating it on first call."""
     global _session, _tokenizer
 
-    if _session is not None:
+    if _session is not None and _tokenizer is not None:
         return _session, _tokenizer
+    with _session_lock:
+        if _session is not None and _tokenizer is not None:
+            return _session, _tokenizer
+        session, tokenizer = _load_session()
+        _tokenizer = tokenizer
+        _session = session
+    return _session, _tokenizer
 
+
+def _load_session():
+    """Build (session, tokenizer); called once, under _session_lock."""
     try:
         import onnxruntime as ort  # type: ignore[import]
     except ImportError as exc:
@@ -288,19 +311,20 @@ def _get_session():
     opts.intra_op_num_threads = 2
     opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
-    _session = ort.InferenceSession(str(onnx_path), sess_options=opts)
-    _tokenizer = WordPieceTokenizer(vocab_path)
+    tokenizer = WordPieceTokenizer(vocab_path)
+    session = ort.InferenceSession(str(onnx_path), sess_options=opts)
     logger.info(
         "Local ONNX encoder loaded: %s (%d-dim)", MODEL_NAME, MODEL_DIM
     )
-    return _session, _tokenizer
+    return session, tokenizer
 
 
 def reset_session() -> None:
     """Release the cached ONNX session (useful for testing)."""
     global _session, _tokenizer
-    _session = None
-    _tokenizer = None
+    with _session_lock:
+        _session = None
+        _tokenizer = None
 
 
 # ── Public API ─────────────────────────────────────────────────────────────
