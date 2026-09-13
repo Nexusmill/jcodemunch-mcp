@@ -93,15 +93,36 @@ class AgentSelectorConfig:
     weights: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
     verbosePrompts: bool = False
 
+    @staticmethod
+    def _dict_block(raw: dict[str, Any], key: str) -> dict[str, Any]:
+        """A nested config block, or {} with a warning when it is not an object.
+
+        The agentSelector block can come from the repo-committed
+        .jcodemunch.jsonc - untrusted by this server's own charter - and the
+        server only type-checks the OUTER block. A string or list here used
+        to raise TypeError deep inside scoring, which the server swallowed
+        into a silent, permanent feature outage.
+        """
+        value = raw.get(key, {})
+        if value is None:
+            return {}
+        if not isinstance(value, dict):
+            logger.warning(
+                "Invalid agentSelector.%s (expected an object, got %s); ignoring it",
+                key, type(value).__name__,
+            )
+            return {}
+        return value
+
     @classmethod
     def from_config(cls, raw: dict[str, Any], init_overrides: Optional[dict[str, Any]] = None) -> "AgentSelectorConfig":
         """Build config from the agentSelector block + optional init overrides."""
         cfg = cls(
             mode=raw.get("mode", "off"),
-            providers=raw.get("providers", {}),
+            providers=cls._dict_block(raw, "providers"),
             activeProvider=raw.get("activeProvider", "anthropic"),
-            thresholds={**DEFAULT_THRESHOLDS, **raw.get("thresholds", {})},
-            weights={**DEFAULT_WEIGHTS, **raw.get("weights", {})},
+            thresholds={**DEFAULT_THRESHOLDS, **cls._dict_block(raw, "thresholds")},
+            weights={**DEFAULT_WEIGHTS, **cls._dict_block(raw, "weights")},
             verbosePrompts=raw.get("verbosePrompts", False),
         )
         # Apply init overrides (session-level, do not persist)
@@ -124,8 +145,14 @@ class AgentSelectorConfig:
         Falls back to DEFAULT_PROVIDERS if user didn't supply a custom block.
         Returns None if provider is not found anywhere (error state).
         """
-        if self.activeProvider in self.providers:
-            return self.providers[self.activeProvider]
+        custom = self.providers.get(self.activeProvider) if isinstance(self.providers, dict) else None
+        if isinstance(custom, dict) and custom:
+            return custom
+        if custom is not None:
+            logger.warning(
+                "Invalid agentSelector.providers[%r] (expected a tier->model object); using the defaults",
+                self.activeProvider,
+            )
         if self.activeProvider in DEFAULT_PROVIDERS:
             return DEFAULT_PROVIDERS[self.activeProvider]
         return None
@@ -301,6 +328,18 @@ def route(
             assessment=assessment,
         )
 
+    # Already on the recommended model: nothing to step to. Decided before
+    # the tier lookup, because _model_tier() returns the FIRST tier whose
+    # model matches - ambiguous whenever a provider maps two tiers to one
+    # model string (the shipped google defaults: medium == high), which used
+    # to prompt "switch to the model you are already running".
+    if current_model == recommended:
+        return RoutingDecision(
+            action="proceed",
+            selectedModel=current_model,
+            assessment=assessment,
+        )
+
     current_tier = _model_tier(current_model, models)
     recommended_tier = assessment.tier
 
@@ -427,10 +466,14 @@ def extract_signals_from_index(index: Any, file_paths: Optional[list[str]] = Non
     cross_project = False
     source_root = getattr(index, "source_root", None)
     if source_root and file_paths:
-        roots = set()
+        # A file is inside source_root at an exact match or right after a
+        # path separator - a bare string prefix also matched unrelated sibling
+        # directories that merely share characters (/repo/proj vs
+        # /repo/proj2/x.py), silently dropping the highest-weighted signal.
+        root_str = str(source_root).replace("\\", "/").rstrip("/")
         for fp in file_paths:
-            # Simple heuristic: if path doesn't start with source_root, it's cross-project
-            if not fp.startswith(str(source_root)):
+            norm = str(fp).replace("\\", "/")
+            if norm != root_str and not norm.startswith(root_str + "/"):
                 cross_project = True
                 break
 
