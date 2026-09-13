@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "4237f13aef2dfd9ff3b3f07f115bf6c8ecb04e9c",
+ "when": "20260913-161456",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "3a6a671e2d90b78bf56ed28cd31dcd11547a1e5b31ccb137161f7c382ca2eac7",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-160637",
+   "artifact": ".adversary\\reviews\\gate_20260913-160637.md"
+  },
+  "src/jcodemunch_mcp/embeddings/local_encoder.py": {
+   "sha": "6aa62df774b8457408a969244277b8f236d6aa8e3ae6701e3970886ea4e62f52",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-160637",
+   "artifact": ".adversary\\reviews\\gate_20260913-160637.md"
+  },
+  "tests/test_local_encoder_reaudit.py": {
+   "sha": "88336b9bba9acf74b2d20e37874c073f1389cc7133fa3b85b9d294fc929082ed",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-160637",
+   "artifact": ".adversary\\reviews\\gate_20260913-160637.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-160637.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 17388, 'completion_tokens': 1012, 'total_tokens': 18400, 'cost': 0.002093, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.002093, 'upstream_inference_prompt_cost': 0.0017388, 'upstream_inference_completions_cost': 0.0003542}, 'completion_tokens_details': {'reasoning_tokens': 462, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/embeddings/local_encoder.py', 'tests/test_local_encoder_reaudit.py']\n\nI hunted through both code changes and the test file against the full staged bytes.\n\n**Tokenizer cap (`_wordpiece`):** The guard is placed after the exact-vocab check and uses `>` (so a 100-char token keeps the legacy path, >100 becomes one `[UNK]`) \u2014 matching the HF BertTokenizer default. Worst case at the cap is O(100\u00b2) vocab lookups, trivial. The only behavioral change \u2014 a >100-char previously-segmentable token now emits one `[UNK]` instead of sub-tokens \u2014 is exactly BERT's own semantics and is the stated intent. No caller of `_wordpiece`/`encode` in the staged file depends on the old overflow behavior.\n\n**Lazy-init race:** `_get_session` now takes `_session_lock` with double-checked locking; the fast path and the locked re-check both require *both* globals non-None before returning, so a half-published state can never be handed out (it would trigger a rebuild under the lock instead). `_load_session` touches no module globals; the publish happens under the lock with tokenizer first. `reset_session` takes the same lock. `session.run` is thread-safe in ORT, so concurrent `encode_batch` use after init is fine. I looked for a torn return via the post-lock `return _session, _tokenizer` (globals read outside the lock): since publication is tokenizer-then-session under the lock and only reset can null them (test-only, same exposure pre-change), no realistic torn pair.\n\n**Tests:** The fixture monkeypatches `model_dir` and injects a fake `onnxruntime` into `sys.modules` \u2014 this means `_load_session`'s real file checks run against real placeholder files, and the download branch is not entered. The 50 ms sleep in `_Session.__init__` genuinely widens the race window the lock must close. Assertions (one init, one shared session, complete pairs, publish order) all check properties the new code actually guarantees. Nothing flakes by construction.\n\n**Manifest:** One new row for `local_encoder.py`, absolute key with `rel` + `modes` + full sha256, no prior entry for that file, no wrapper fragmentation \u2014 canonical shape. The referenced output file is staged (`git diff --cached` confirms `A .colibri_reviews/src__...__bug__d01690c3.md`), so no dangling record. Sha in the row (`d01690c3\u2026`) matches the author's claim for these bytes.\n\nThe flagged-not-fixed HF `resolve/main` download is a pre-existing issue the change neither touches nor worsens.\n\nVERDICT: CLEAR"
+ }
+}
