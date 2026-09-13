@@ -1,0 +1,40 @@
+{
+ "type": "CLEAR",
+ "commit": "876a62976823dae9c69b3811aa45b08b02ab347b",
+ "when": "20260913-164629",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "60b65a1a2ef1b61d7a42b1c9e49d6037c20b621c3399583ffa8270b26787a135",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-163955",
+   "artifact": ".adversary\\reviews\\gate_20260913-163955.md"
+  },
+  "src/jcodemunch_mcp/cli/hooks.py": {
+   "sha": "d5e4fa42ab52aa00764de6ef1f9f5b28e2a74f4055226ec9428afa38b9c474b5",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-163955",
+   "artifact": ".adversary\\reviews\\gate_20260913-163955.md"
+  },
+  "tests/test_cli_hooks_reaudit.py": {
+   "sha": "6133b80c7ed4cd972bcddc70cb673816556947579e3d1dd60c35e05ddee207cc",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-163955",
+   "artifact": ".adversary\\reviews\\gate_20260913-163955.md"
+  },
+  "tests/test_copilot_hook.py": {
+   "sha": "e4ca714ceefd5bd90abd8d6e7ed7a21c363c1de8378cc911b80058079b46b14a",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-163955",
+   "artifact": ".adversary\\reviews\\gate_20260913-163955.md"
+  },
+  "tests/test_hooks.py": {
+   "sha": "63f755d9f4de728c58cff38ab1ea21bdc0ad937d815b85d67a0abd2465bc5c28",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-163955",
+   "artifact": ".adversary\\reviews\\gate_20260913-163955.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-163955.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 36826, 'completion_tokens': 28053, 'total_tokens': 64879, 'cost': 0.0195504, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0195504, 'upstream_inference_prompt_cost': 0.0055239, 'upstream_inference_completions_cost': 0.0140265}, 'completion_tokens_details': {'reasoning_tokens': 27094, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/cli/hooks.py', 'tests/test_cli_hooks_reaudit.py', 'tests/test_copilot_hook.py', 'tests/test_hooks.py']\n\nHunted across the six claimed fixes, the call sites, the store/tool contracts visible in the bytes, and the manifest. What I verified:\n\n**Manifest row** \u2014 one new absolute key (`...cli\\\\hooks.py`) with `rel`, `modes` table, full sha256; the file had no prior entry; JSON structure valid against the full staged file (41 entries, count matches the rebuttal). Canonical shape; no wrapper, no duplicate, no relative keys. Not a finding.\n\n**`_spawn_index_file` (finding 1 fix)** \u2014 argv is `[sys.executable, \"-m\", \"jcodemunch_mcp\", \"index-file\", path]`, absolute argv[0], no shell, DEVNULL + CREATE_NO_WINDOW preserved; both PostToolUse call sites route through it; `if not sys.executable` guard present; `except (OSError, FileNotFoundError)` still swallows. The Windows CreateProcess cwd-before-PATH claim is accurate (and `NoDefaultCurrentDirectoryInExePath` caveat is correctly stated). Both pinned tests updated consistently (`test_hooks.py`, `test_copilot_hook.py`), and the Windows-flags test still passes since it checks kwargs only. One residual assumption I could **not** verify from the staged bytes: that `python -m jcodemunch_mcp` dispatches to the CLI (i.e., `jcodemunch_mcp/__main__.py` exists and mirrors the console script). Nothing in the payload confirms or refutes it; the spawn tests mock `Popen`, so they don't exercise it either. I am not elevating this to a finding \u2014 it's the canonical mitigation for exactly this cwd-exec hazard and the author live-reproduced the underlying behavior \u2014 but if `__main__.py` is absent (or starts the stdio MCP server instead of the CLI), auto-index would silently no-op on every edit. Worth a one-line manual confirmation (`python -m jcodemunch_mcp index-file <somefile>` outside the test mocks) before push, since every test that touches the argv mocks the spawn.\n\n**`run_taskcomplete` live journal (finding 2)** \u2014 `load_live_journal()` first with per-entry isinstance guards, in-process fallback preserved, all failure paths return 0. The end-to-end test exercises a real `index_folder` + real store + real `list_repos` shape, and proves the local journal is empty first \u2014 it validates findings 2, 3 and 4 simultaneously against real bytes, not mocks shaped like the assumption.\n\n**`_repo_owner_name` (finding 3)** \u2014 dual-shape acceptance is correct; `repo.split(\"/\", 1)` with empty-part results filtered by the existing `if not owner or not name` guards at all three loops. The unchanged `test_with_indexed_repo` (owner/name mock) still passes by construction.\n\n**`_hook_store`/`_hook_storage_path` (finding 4)** \u2014 `base_path` threading is consistent; `storage_path` is passed to all three tool calls; every call site is inside try/except so even a signature mismatch degrades silently rather than crashing the hook. `_build_landmark_section`'s un-guarded `store = _hook_store()` is covered by the caller's try in `_build_session_snapshot`.\n\n**Import-time env var (finding 5) and tool_input guards (finding 6)** \u2014 `except (TypeError, ValueError)` covers `int(\"\")`/`int(\"4k\")`; the None/non-str guards in `run_posttooluse` are correct and strictly tighten behavior (no caller relied on the AttributeError path \u2014 a crash was never a contract).\n\n**Existing tests** \u2014 `MockStore.__init__(**kw)` in `test_hooks.py` absorbs the new `base_path` kwarg, so `test_no_repos`, `test_with_indexed_repo`, and the PreCompact landmark tests remain valid; the owner/name-shaped SubagentStart mock still passes through `_repo_owner_name` as claimed.\n\n**Pre-existing, not touched/worsened (not raised):** `run_pretooluse`'s Read branch still assumes dict-shaped `tool_input` after the `or {}` (a list would still AttributeError); the `is_referenced` key read predates this diff (it is context, not an added line \u2014 hunk arithmetic confirms); live-journal cross-session staleness and the relative-vs-absolute path match in `session_files` are pre-existing semantics this change neither introduces nor worsens.\n\nNothing the change introduces or enables is refutable from the provided bytes.\n\nVERDICT: CLEAR"
+ }
+}
