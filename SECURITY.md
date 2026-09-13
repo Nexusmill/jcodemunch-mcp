@@ -43,7 +43,9 @@ boolean). It decides from the **filename and directory shape only** — it never
 reads file contents. Detection is organized into groups, in precedence order:
 
 * **Exact credential names:** `.env`, `.env.*`, `.htpasswd`, `.netrc`, `.npmrc`,
-  `.pypirc`, `credentials.json`, `service-account*.json`, `client_secret*.json`,
+  `.pypirc`, `.git-credentials`, `.pgpass`, `.my.cnf`, `.s3cfg`, `.boto`,
+  `credentials.tfrc.json`, `.terraformrc`, `terraform.rc`,
+  `credentials.json`, `service-account*.json`, `client_secret*.json`,
   `application_default_credentials.json`, `*-firebase-adminsdk-*.json`,
   `token.json`, `*.token`, `*.credentials`, `*.secrets`, `*.agekey`, and SSH
   private keys (`id_rsa*`, `id_ed25519*`, `id_dsa*`, `id_ecdsa*`).

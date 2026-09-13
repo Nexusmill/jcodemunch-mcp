@@ -80,6 +80,10 @@ ALL_GROUPS = frozenset({
 EXACT_CREDENTIAL_NAME_PATTERNS = (
     ".env", ".env.*", "*.env", "*.env.*",
     ".htpasswd", ".netrc", ".npmrc", ".pypirc",
+    # Plaintext credential stores of common tools: git credential-store,
+    # PostgreSQL, MySQL client, s3cmd / legacy boto, Terraform CLI config.
+    ".git-credentials", ".pgpass", ".my.cnf", ".s3cfg", ".boto",
+    "credentials.tfrc.json", ".terraformrc", "terraform.rc",
     "application_default_credentials.json",
     "client_secret*.json", "oauth2_client_secret*.json",
     "credentials.json",
@@ -162,9 +166,12 @@ SOURCE_EXTENSIONS = frozenset({
     ".lua", ".pl", ".pm", ".r", ".ex", ".exs", ".erl", ".clj", ".cljs",
     ".fs", ".fsx", ".vb", ".groovy", ".sql",
 })
+# ``.asc`` is deliberately absent: it is the PGP ASCII-armour extension
+# (``gpg --export-secret-keys --armor > secret-key.asc``) at least as often as
+# legacy AsciiDoc, and a doc exemption would wave a private-key export through.
 DOCUMENTATION_EXTENSIONS = frozenset({
     ".md", ".markdown", ".mdx", ".rst", ".txt",
-    ".adoc", ".asciidoc", ".asc", ".html", ".htm", ".ipynb",
+    ".adoc", ".asciidoc", ".html", ".htm", ".ipynb",
 })
 
 # Template/example/sample markers: a fixture is not a live credential.
