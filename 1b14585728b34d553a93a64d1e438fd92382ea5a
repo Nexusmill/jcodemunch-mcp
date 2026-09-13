@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "1b14585728b34d553a93a64d1e438fd92382ea5a",
+ "when": "20260913-171403",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "ed58a5649a9f9f466f8a02751b5d884b7727014c70b982dda702d8f29873e666",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-170313",
+   "artifact": ".adversary\\reviews\\gate_20260913-170313.md"
+  },
+  "src/jcodemunch_mcp/reindex_state.py": {
+   "sha": "19ef0c0a401a49a2fcd0af2c34e644cf8c9f0fa5ec5c534fa7edb41116999ced",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-170313",
+   "artifact": ".adversary\\reviews\\gate_20260913-170313.md"
+  },
+  "tests/test_reindex_state_reaudit.py": {
+   "sha": "d29fb8939df1e2ee1e663dafbb022f65a35314b0272914e7bb5d3d30517fcd04",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-170313",
+   "artifact": ".adversary\\reviews\\gate_20260913-170313.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-170313.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 17096, 'completion_tokens': 6144, 'total_tokens': 23240, 'cost': 0.0056364, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0056364, 'upstream_inference_prompt_cost': 0.0025644, 'upstream_inference_completions_cost': 0.003072}, 'completion_tokens_details': {'reasoning_tokens': 5362, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/reindex_state.py', 'tests/test_reindex_state_reaudit.py']\n\nAdversarial pass over the staged bytes:\n\n**Change 1 \u2014 fatal-aware predicate in `wait_for_fresh_result` (both branches).** New rule `state.reindex_error and (state.fatal or state.consecutive_failures >= 2)` is byte-identical to the rule `get_reindex_status` already applies (module lines ~186-191), so the two surfaces can no longer disagree. Verified the state machine can't produce a false positive: `reindex_error` is set only by `mark_reindex_failed` and cleared by `mark_reindex_done`/`mark_reindex_start`; `fatal` is cleared only by `mark_reindex_done` and survives `mark_reindex_start`, but the predicate is gated on `reindex_error`, so a stale `fatal` during a restarted reindex (error=None) cannot flip a caller to not-fresh. A transient failure then a fatal one, or vice versa, still surfaces correctly (fatal set, or failures \u2265 2). Event lifecycle (cleared on start, set on done/failed/creation) is untouched, so branch reachability is unchanged.\n\n**Change 2 \u2014 no phantom state in `await_freshness_if_strict`.** For a never-indexed repo the old code was behaviorally a no-op wait anyway: `_get_state` creates the event already `.set()`, so `event.wait()` returned immediately. Removing state creation therefore changes no observable wait semantics \u2014 it only deletes the `_RepoState`/`Event`/`Lock` leak, which was actively harmful to `has_any_reindex_state()` (phantom state from a mistyped id would flip it True and trigger the 60s+ identity-probe fanout the docstring warns about). No caller-visible regression: known-repo path is identical (one lock section instead of `_get_state` + second lock; the `_repo_states`/`_repo_events` pairing invariant is created together under `_states_lock`, so no KeyError path exists, and entries are never deleted, so the extracted event reference can't dangle).\n\n**Concurrency.** The theoretical race \u2014 strict waiter sees \"unknown\" a microsecond before a first-ever `mark_reindex_start` \u2014 existed equally in the old code in the dominant ordering (fresh event is set \u2192 no wait), and \"never indexed \u2192 nothing to wait for\" is the module's stated contract, shared with `wait_for_fresh_result`. Not a defect.\n\n**Tests.** All five assertions trace to the staged implementation (fatal-immediate returns `reindex_failures: 1`; fatal-during-wait releases on the event and re-reads state under the lock; single transient stays fresh; strict-unknown leaves all three dicts and `has_any_reindex_state` clean; strict-known still blocks). The autouse fixture resets mode and dicts before and after, so the pending-`threading.Timer`-after-assert edge is neutralized by the next test's setup clear.\n\n**Manifest.** New `reindex_state.py` row: absolute key, `rel`, modes table, full 64-hex sha, appended once with balanced braces (verified against the full staged file \u2014 no duplicate entry for this file exists anywhere in the manifest, 43 entries total, no wrapper, no relative keys). Trailing-newline absence matches both sides of the diff.\n\nChecked and cleared: `get_reindex_status` still creates phantom state for queried ids, but that is pre-existing behavior the change neither touches nor worsens; no staged caller of `await_freshness_if_strict`/`wait_for_fresh_result` is broken by the new not-fresh-on-fatal result \u2014 that divergence from `get_reindex_status` was the bug being fixed.\n\nVERDICT: CLEAR"
+ }
+}
