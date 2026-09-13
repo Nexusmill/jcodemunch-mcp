@@ -30,6 +30,20 @@ def normalize_model_id(model_id: object) -> str:
     return s
 
 
+def _glob_pattern(key: str) -> str:
+    """A glob config key in the same space as the normalised model id.
+
+    Lower-cased and stripped of a provider prefix - like normalize_model_id -
+    but WITHOUT the bracket/date stripping, which would eat a trailing glob
+    character class such as ``gpt-4[o]``. Comparing the raw key against the
+    normalised id meant a provider-prefixed glob never matched anything.
+    """
+    s = key.strip().lower()
+    if "/" in s:
+        s = s.rsplit("/", 1)[-1]
+    return s
+
+
 def resolve_model_to_tier(
     model_id: str,
     model_tier_map: Mapping[str, str],
@@ -68,21 +82,23 @@ def resolve_model_to_tier(
         if normalize_model_id(key) == norm:
             return (tier, "exact")
 
-    # 2. Glob
+    # 2. Glob (the pattern in the same normalised space as the id)
     for key, tier in glob_keys:
-        if fnmatch.fnmatchcase(norm, key.lower()):
+        if fnmatch.fnmatchcase(norm, _glob_pattern(key)):
             return (tier, f"glob:{key}")
 
     # 3. Substring — longest key wins so a specific entry beats a broader one.
     # Normalize each key before comparing so provider-prefixed entries like
     # "anthropic/claude-haiku" still match the normalized incoming id.
+    # Specificity is the length of the NORMALISED match: a key decorated with
+    # a long provider prefix is not more specific than a bare, longer one.
     substring_hits = [
-        (key, tier)
+        (key, tier, nk)
         for key, tier in literal_keys
         if (nk := normalize_model_id(key)) and nk in norm
     ]
     if substring_hits:
-        key, tier = max(substring_hits, key=lambda kt: len(kt[0]))
+        key, tier, _nk = max(substring_hits, key=lambda kt: len(kt[2]))
         return (tier, f"substring:{key}")
 
     # 4. Wildcard
