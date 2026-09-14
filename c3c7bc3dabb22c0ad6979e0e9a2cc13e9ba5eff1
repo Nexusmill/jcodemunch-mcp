@@ -1,0 +1,34 @@
+{
+ "type": "CLEAR",
+ "commit": "c3c7bc3dabb22c0ad6979e0e9a2cc13e9ba5eff1",
+ "when": "20260913-214337",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "e156fb7c5b52aa30cec0f0517d0f171cf0583fd7a249e02933032061743f9d8b",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-213434",
+   "artifact": ".adversary\\reviews\\gate_20260913-213434.md"
+  },
+  "src/jcodemunch_mcp/tools/index_file.py": {
+   "sha": "d943ddd245b0b371cb437e9e11a714b7212a4b1e07309882b32288da52903bc6",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-213434",
+   "artifact": ".adversary\\reviews\\gate_20260913-213434.md"
+  },
+  "src/jcodemunch_mcp/tools/index_folder.py": {
+   "sha": "e20734ae1f09ae05d48d25ff2f0090773d6ea87d2c1090b1b4cf52bbcf2ada40",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-213434",
+   "artifact": ".adversary\\reviews\\gate_20260913-213434.md"
+  },
+  "tests/test_index_file_eligibility_reaudit.py": {
+   "sha": "727ea57b97a0e111eebf0d2c4b4b369419e9466030a8c12a37dfd425fd2b68ae",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-213434",
+   "artifact": ".adversary\\reviews\\gate_20260913-213434.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-213434.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 55084, 'completion_tokens': 31145, 'total_tokens': 86229, 'cost': 0.0238351, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0238351, 'upstream_inference_prompt_cost': 0.0082626, 'upstream_inference_completions_cost': 0.0155725}, 'completion_tokens_details': {'reasoning_tokens': 30193, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/tools/index_file.py', 'src/jcodemunch_mcp/tools/index_folder.py', 'tests/test_index_file_eligibility_reaudit.py']\n\n## Adversarial review\n\n**Refactor equivalence (index_folder.py, `fast_path_filters` vs. the old inline fast-path block):** checked param-by-param against the removed lines \u2014 `get_extra_ignore_patterns(repo=str(folder_path))` \u2192 pathspec with identical try/except; root-level `.gitignore` load with the identical `str(folder_path.resolve()) + os.sep` prefix form; `get_max_file_size(max_size, repo=str(Path(walk_root).resolve()))`; the #25 forced-path scan triggered on first over-cap candidate with `OSError` continue (the `for\u2026break` replaces the closure's `return`, same scan-once semantics, same `folder_path.resolve()` scan root, same stat of deleted paths raising OSError\u2192continue); `_build_skip_dirs_regex()`, `check_binary=False`, `check_filename=True`, `get_respect_cachedir_tag(repo=walk_root)`, `root=folder_path.resolve()`. The `candidate_paths` comprehension uses the identical `isinstance(_c, (tuple, WatcherChange))` / `_c[1]` extraction the old closure used, and `WatcherChange` supports index access (the memory-hash path at the same call depth already does `wc[1]`). Only `_fast_filter_cfg`/`_fast_gitignore_specs` were live after the old block and both are returned and consumed at the `_should_index_file` call. No stale references to `_fast_effective_extra`/`_fast_extra_spec`/`_fast_max_size`/`_fast_forced_paths` remain in the staged file. Byte-identical behavior by construction \u2014 confirmed.\n\n**index_file.py eligibility pass:** the deferred `from .index_folder import \u2026` cannot cycle at import time (function-level). `is_secret_file` has no remaining reference in the file after the import narrowing \u2014 no NameError. Ordering verified against `_should_index_file`: secret (step 10) precedes `wrong_extension` (step 11), so the `test_v1_108_78.py` `skipped == \"secret\"` pin survives, and the `wrong_extension` exemption falls through to the unchanged \"Unsupported file type\" branch (same condition, so no path where the exemption admits a file the language check then rejects differently). Containment is guaranteed before the eligibility call (best-match loop + `validate_path`), so step 5 traversal cannot spuriously fire; `file_path` is pre-resolved so the symlink steps are no-ops exactly as before. Over-refusal audit against the full walk: root-gitignore spec, skip-dir regex, extra-ignore (env+project), size cap with forced-path exemption, cachedir and nested-worktree checks all resolve identically (same repo keys in the non-retargeted case, which is what `source_root` is). The residual gaps \u2014 nested `.gitignore`s, framework-profile ignore patterns, binary sniffing \u2014 are the fast path's pre-existing, docstring-documented #306 limits; index_file's behavior for those file classes is unchanged from before (it checked nothing), so the change narrows the flip-flop class without worsening any route.\n\n**New refusals on previously-accepted calls** (`skip_file` lockfiles, `too_large`, `skip_dir`, etc.) are the intended #351 fix; the unmapped-reason fallback (`file ({_reason})`) is awkward prose but functional, and `skipped` values are the walk's canonical skip reasons per the helper's documented contract \u2014 additive to the existing `\"secret\"`/`\"different_working_tree\"` values.\n\n**Tests:** traced all three against the staged bytes \u2014 `node_modules` \u2192 step 7 `skip_dir`; root `.gitignore` `myout/` \u2192 `_is_gitignored_fast` prefix match on `myout/ghost.py` \u2192 `gitignore`; control indexes and is searchable, `service.key` \u2192 step 10 `secret`. Assertions match the actual return shapes (`success`, `skipped`, error substring, `search_symbols` results).\n\n**Manifest:** exactly one new entry (counted 63 total, matching the author's claim), absolute key, `rel` present, `modes` table, full 64-hex sha, no duplicate key for `index_file.py`, no wrapper, JSON well-formed with the pre-existing no-trailing-newline style preserved. The `index_folder.py` row standing at its prior sha with the extraction recorded in the new record's postscript is the author's stated convention and not one of the manifest structure findings.\n\nNothing real found.\n\nVERDICT: CLEAR"
+ }
+}
