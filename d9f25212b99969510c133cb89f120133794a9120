@@ -1,0 +1,58 @@
+{
+ "type": "CLEAR",
+ "commit": "d9f25212b99969510c133cb89f120133794a9120",
+ "when": "20260913-202533",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "d4f90501720fd84932b1242d64bf114eda9aaa1748a64344cae0e714a71dffbf",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-201642",
+   "artifact": ".adversary\\reviews\\gate_20260913-201642.md"
+  },
+  "src/jcodemunch_mcp/config.py": {
+   "sha": "f5103b99d015877bab05c075c701183b3c022691cf5f70d73d15ac81237e8b49",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-201642",
+   "artifact": ".adversary\\reviews\\gate_20260913-201642.md"
+  },
+  "src/jcodemunch_mcp/evidence/scip.py": {
+   "sha": "e3257135117bac1a2386e90d254bbef5f71fe16a4f10e613c75d3c607a711a6e",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-201642",
+   "artifact": ".adversary\\reviews\\gate_20260913-201642.md"
+  },
+  "src/jcodemunch_mcp/evidence/scip_ingest.py": {
+   "sha": "c3fc0275c0eab9a6a643ae05e763ef102184e80b10595db676442fd615c46545",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-201642",
+   "artifact": ".adversary\\reviews\\gate_20260913-201642.md"
+  },
+  "src/jcodemunch_mcp/runtime/http_routes.py": {
+   "sha": "623465fe0543178eba5ee1837ff8eb27f87c8fb5db7b0d727fada9028e096566",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-201642",
+   "artifact": ".adversary\\reviews\\gate_20260913-201642.md"
+  },
+  "src/jcodemunch_mcp/security.py": {
+   "sha": "0d8f2f82ca006acdec51418a7851b5a8803f818cf8194f1a9ef9d80f6e99f5b5",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-201642",
+   "artifact": ".adversary\\reviews\\gate_20260913-201642.md"
+  },
+  "tests/test_scip_import_cap_reaudit.py": {
+   "sha": "83db563958c7ce76ad60455362033babb14c413b0df65b494aff4821d47b5408",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-201642",
+   "artifact": ".adversary\\reviews\\gate_20260913-201642.md"
+  },
+  "tests/test_v1_108_95.py": {
+   "sha": "cabe6a5c8ff5958e3cd2056cce9a14c723fd1467c12487b2a5850535979fb8af",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-201642",
+   "artifact": ".adversary\\reviews\\gate_20260913-201642.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-201642.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 67554, 'completion_tokens': 19463, 'total_tokens': 87017, 'cost': 0.01191876, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.01191876, 'upstream_inference_prompt_cost': 0.00607986, 'upstream_inference_completions_cost': 0.0058389}, 'completion_tokens_details': {'reasoning_tokens': 18437, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/config.py', 'src/jcodemunch_mcp/evidence/scip.py', 'src/jcodemunch_mcp/evidence/scip_ingest.py', 'src/jcodemunch_mcp/runtime/http_routes.py', 'src/jcodemunch_mcp/security.py', 'tests/test_scip_import_cap_reaudit.py', 'tests/test_v1_108_95.py']\n\nVerification pass over the staged bytes, claim by claim:\n\n**The move is behavior-preserving.** `security.bounded_gunzip` is byte-for-byte the old `http_routes._bounded_gunzip` body (same `cap + 1 - len(out)` max_length loop, same multi-member handling, same `zlib.error` on truncation). `http_routes` rebinds `_bounded_gunzip = bounded_gunzip` at module level, so `_read_body`'s call site and any external importer of the old name resolve to the identical object; `zlib` stays imported for `_read_body`'s `except zlib.error`. `tests/test_v1_108_95.py` is re-pointed to `security` and its six usages are unchanged; the new control test pins `http_routes._bounded_gunzip is bounded_gunzip`. No caller of the old symbol is left dangling \u2014 the alias keeps the name alive regardless.\n\n**Cap logic is sound.** `get_max_scip_import_bytes` mirrors `get_max_response_bytes` exactly (explicit arg wins, negative arg raises, literal 0 opts out, bool/non-int/negative config \u2192 default, never uncapped). `parse_scip_file`: stat-before-read with `size > cap` (exactly-at-cap passes, consistent with `bounded_gunzip` allowing exactly cap); `if cap:` truthiness is safe since the resolver can only return 0 or positive; the cap=0 path falls back to plain `gzip.decompress` as documented; empty file \u2192 `raw[:2]` is `b\"\"`, no IndexError; `FileNotFoundError` from `stat`/`read_bytes` is raised outside the try and not swallowed by the `(zlib.error, EOFError, OSError)` wrap (nothing in the decompress call raises FileNotFoundError). The corrupt-gzip wrap is a real improvement: truncated input hits `bounded_gunzip`'s `not d.eof \u2192 zlib.error` (or `gzip.decompress`'s EOFError/BadGzipFile on the opt-out path) and becomes the ValueError the CLI wrapper already handles.\n\n**Config plumbing is consistent at all four sites** \u2014 `ENV_VAR_MAPPING`, `DEFAULTS` (268_435_456 = 256\u00b71024\u00b71024 = `DEFAULT_MAX_SCIP_IMPORT_BYTES`), `CONFIG_TYPES` (int), and the template comment (268435456). Env fallback parses int correctly, including `0` \u2192 opt-out. Layering holds: scip \u2192 security \u2192 config, no cycle.\n\n**Manifest is canonical.** Exactly two new rows (scip.py, scip_ingest.py), absolute keys with `rel`, full 64-char shas, output paths matching the staged `.md` artifacts and sha prefixes, no duplicate entry for any file, no wrapper, no relative keys, 55 entries total, no org/ rows \u2014 the round-3 catch (a) is verified fixed. The corrupt-gzip fixture now cuts the blob in half and asserts the wrapper's \"gzip\" message \u2014 round-3 catch (b) verified fixed.\n\n**Tests check out against the implementation:** the bomb test's message assertions match the actual f-string (\"size limit\", \"JCODEMUNCH_SCIP_IMPORT_MAX_BYTES\"); the tracemalloc bound is generous for a \u2264cap+1 bytearray; the hand-encoded minimal index (`\\x0a\\x05\\x12\\x03\\x0a\\x01t`) parses and satisfies the metadata/documents presence check; the ingest pass-through raises before any DB is touched.\n\nOne non-blocking observation, recorded not raised: `get_max_scip_import_bytes` accepts a `repo` param that no call site can supply (`parse_scip_file` has no repo context), so a per-project `.jcodemunch.jsonc` override of `scip_import_max_bytes` would silently not apply \u2014 but this matches its closest sibling, `runtime_ingest_max_body_bytes`, which `_max_body_bytes()` also resolves global-only, and the security property (default cap on untrusted input) is fully served by global config + env var. Same for the now-stale comment in http_routes claiming test_v1_108_95.py still imports the old name from there \u2014 doc rot only, the alias is still load-bearing for `_read_body`.\n\nVERDICT: CLEAR"
+ }
+}
