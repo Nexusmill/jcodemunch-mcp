@@ -1,0 +1,34 @@
+{
+ "type": "CLEAR",
+ "commit": "a9335e6955d7857d0473fb311ecb5990bbf378bd",
+ "when": "20260913-204810",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "39332d553408e67a37a5efe516a22ba00413f75fcb0b57f2491ec7544082fd80",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-203800",
+   "artifact": ".adversary\\reviews\\gate_20260913-203800.md"
+  },
+  "src/jcodemunch_mcp/retrieval/verdict.py": {
+   "sha": "8f5f9e3fa2cc3089031b869780e680cbdc2464f48de9016a35c30cf720063f70",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-203800",
+   "artifact": ".adversary\\reviews\\gate_20260913-203800.md"
+  },
+  "tests/test_v1_108_168.py": {
+   "sha": "8f3ba57e096a2ac4a2b525ce47e33ba41ee0be6f950938aba28dd00f6af7f6c9",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-203800",
+   "artifact": ".adversary\\reviews\\gate_20260913-203800.md"
+  },
+  "tests/test_verdict_negative_evidence_reaudit.py": {
+   "sha": "b7ae27bb920635cbbd13df7467bafcbab423dac95200a1ab47e1021cb0bf41c3",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-203800",
+   "artifact": ".adversary\\reviews\\gate_20260913-203800.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-203800.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 30205, 'completion_tokens': 13515, 'total_tokens': 43720, 'cost': 0.01128825, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.01128825, 'upstream_inference_prompt_cost': 0.00453075, 'upstream_inference_completions_cost': 0.0067575}, 'completion_tokens_details': {'reasoning_tokens': 12581, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/retrieval/verdict.py', 'tests/test_v1_108_168.py', 'tests/test_verdict_negative_evidence_reaudit.py']\n\n## Adversarial review\n\n**Scope of the change:** `build_verdict` replaces the hand-rolled six-condition `_packed_empty` suppression of the legacy `negative_evidence` block with `result_count == 0 and state == STATE_DEGRADED`; the v1.108.168 pinned test is flipped in the same commit; a new test file covers all ten degraded gates; one manifest row is added.\n\n**Checks performed against the staged bytes:**\n\n1. **Suppression-set delta is exactly as claimed.** I mapped the old `_packed_empty` conditions (matches_before_packing>0, incomplete, moved_during_scan, freshness_unknown, working_tree.blocks, absence_unprovable) onto the degraded gate chain (gates 5\u201310). All six map 1:1 to gates that force `STATE_DEGRADED` at `result_count == 0`, so **no previously-suppressed case can now fire** \u2014 the change only silences claims, never mints new ones. The four newly-silenced gates (timed_out, semantic unavailable, index_changed, coverage incomplete) are precisely the ones the old expression omitted. The \"six of ten\" arithmetic checks out.\n\n2. **No collateral suppression.** `below_threshold` with results (>0) still fires `low_confidence_matches` even when the scan is degraded via `timed_out`/semantic-unavailable (first branch requires `result_count == 0`), matching historical behavior \u2014 covered by `test_control_low_confidence_and_hits_are_unchanged`. A clean zero result still fires `no_implementation_found` with its counts (control test passes on the staged bytes: state falls through all ten gates to `STATE_ABSENT`). A rebuild *with* results stays `ok`/`rebuilding` with `negative_evidence is None` \u2014 unchanged, since gate 3 is scoped to `result_count == 0`.\n\n3. **Contract flip is real, stated, and internally consistent.** The old test pinned the rebuild-gate claim as deliberate; the flip is documented in the docstring, the code comment, and the renamed test's docstring, and the flipped assertions (`negative_evidence is None`, `state == \"degraded\"`, `absence_refused is True`) all hold on the staged bytes \u2014 `absence_refused` is set by the pre-existing `state == STATE_DEGRADED and result_count == 0` block, which is unchanged context. The default-`meta_fields` stripping concern is answered by pre-existing infrastructure the comment describes (the carrier keyed on `absence_refused`, which fires for *all* degraded zero-results including the four newly silenced ones), so silencing `negative_evidence` does not leave a default install with a bare empty response.\n\n4. **Tests are sound.** The monkeypatch target (`V._semantic_provider_available`) is the name `build_verdict` actually calls; all ten case dicts route to the correct gate (verified each against the gate chain, including `freshness=\"unknown\"` surviving normalization and `coverage={\"complete\": False}` satisfying `coverage_is_incomplete`); the invariant test's ten assertions hold; the parametrize expansion (4) + invariant (1) = the 5 claimed RED items on old bytes.\n\n5. **Manifest row follows doctrine.** Exactly one new entry (59 total, counted), absolute key, `rel` present, `modes` table, full 64-hex sha, output filename's `dc5d9ab5` prefix matches the sha prefix, no duplicate row for `verdict.py`, no wrapper, no relative-keyed rows. The appended JSON is well-formed and the trailing-newline absence is pre-existing.\n\n6. **Non-issues examined and dropped:** module-header docstring still says \"same trigger \u2026 as before\" (pre-existing imprecision the diff doesn't worsen; the function docstring is the corrected one); the unused `monkeypatch` param in `test_control_a_rebuild_with_results_still_returns_them` (style); the missing `index_stale`-alone degraded gate (pre-existing, explicitly recorded as an observation, not touched by this change); `round(best_score, 3) if best_score else 0.0` falsy-zero quirk (pre-existing, unchanged).\n\nNo caller breakage, no unhandled path, no state/ordering hazard, no contract break beyond the one deliberately flipped, documented, and enforced by tests in the same commit.\n\nVERDICT: CLEAR"
+ }
+}
