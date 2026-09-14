@@ -1,0 +1,34 @@
+{
+ "type": "CLEAR",
+ "commit": "921e42f74d2e876fc6f8f5a5b82e01278bbad63e",
+ "when": "20260913-203010",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "e624543bd8d706f297864561290654e225dd890aa685e991fdb828251d2783f1",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-202921",
+   "artifact": ".adversary\\reviews\\gate_20260913-202921.md"
+  },
+  "src/jcodemunch_mcp/org/http_routes.py": {
+   "sha": "f181a628aa6c62ee6c265aaf8237bb1e9d725cba82f9e9f9c973f9ba9a5aa948",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-202921",
+   "artifact": ".adversary\\reviews\\gate_20260913-202921.md"
+  },
+  "src/jcodemunch_mcp/org/store.py": {
+   "sha": "4d1ce0c05e39142c1c129b6241bf188f7108a74fd04f00f73f538a05c9c332a7",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-202921",
+   "artifact": ".adversary\\reviews\\gate_20260913-202921.md"
+  },
+  "tests/test_org_report_validation_reaudit.py": {
+   "sha": "18a534a79021e109f3d329ec9da7ef6fb8e44c6748ec6fa34dd93db10fdec2a7",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-202921",
+   "artifact": ".adversary\\reviews\\gate_20260913-202921.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-202921.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 21185, 'completion_tokens': 16577, 'total_tokens': 37762, 'cost': 0.01146625, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.01146625, 'upstream_inference_prompt_cost': 0.00317775, 'upstream_inference_completions_cost': 0.0082885}, 'completion_tokens_details': {'reasoning_tokens': 15816, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/org/http_routes.py', 'src/jcodemunch_mcp/org/store.py', 'tests/test_org_report_validation_reaudit.py']\n\n## Verification of the change's claims\n\n**Store rule (`validate_seat_report`)** \u2014 traced every input class against the staged bytes:\n- `inf`/`nan` via Python-json literals: `math.isfinite` refuses both \u2192 `ValueError` \u2192 route 400. \u2713\n- Negatives refused; `0`/`-0.0` correctly accepted (`value < 0` is False). \u2713\n- Bools refused at the store; the route must pre-check them because `int(True)`/`float(True)` coerce before the store sees the value \u2014 the two-layer design is coherent, not redundant. \u2713\n- Date: `fromisoformat` + round-trip (`parsed.isoformat() != str(date)`) is strict even where 3.11+ `fromisoformat` got permissive (`\"20260913\"`, `\"2026-W37-5\"`, datetime-with-time strings all fail the round-trip). Empty/None \u2192 today, matching the removed `date or datetime.date.today().isoformat()` exactly. \u2713\n- Validation runs before `_connect`, so a refused report creates no DB side effects \u2014 the tests prove this via `seat_count == 0`, not just the status code. \u2713\n\n**Route** \u2014 `int(float(\"inf\"))` \u2192 `OverflowError`, now caught \u2192 400 (was a 500). `usd: Infinity` passes coercion, is refused by the store \u2192 400. String-laundering (`\"5\"` \u2192 5) is lenient but pre-existing and cannot poison the aggregate (`\"inf\"`/`\"nan\"`/negatives all refused). \u2713\n\n**Callers** \u2014 the route passes post-coercion `int`/`float`, so the store's isinstance checks hold; the other production caller (`org/report.py`) gets the same rule per the rebuttal; its signature/return shape are unchanged. \u2713\n\n**Manifest** \u2014 exactly two entries added (57 total, counted \u2014 matches the claim), both files new to the manifest (no duplicate keys), absolute keys with `rel` + full-sha `sha`, output filenames embed the sha prefix. Canonical shape; no wrapper, no relative keys, no duplicates. \u2713\n\n**Test arithmetic** \u2014 6 + 1 + 5 + 1 + 1 = 14 tests; 12 RED on old bytes (6 non-finite/negative, bools, 4 malformed dates, store rule) with the 2 controls green throughout \u2014 checks out. \u2713\n\n## Minor observation (non-blocking)\n\n`math.isfinite` on a Python int \u2265 2\u00b9\u2070\u00b2\u2074 raises `OverflowError` (\"int too large to convert to float\"), not `ValueError` \u2014 so a JSON body carrying a ~309-digit finite integer for `tokens_saved`/`calls` reaches the store, overflows in `validate_seat_report`, misses the route's `except ValueError`, and lands as a 500 via the generic handler, contradicting the function's \"Raises ValueError\" docstring. **This is not a regression and not a poisoning vector**: on the old bytes the same input overflowed at the SQLite bind (`Python int too large to convert to SQLite INTEGER`) and produced the identical 500 with nothing recorded. Cosmetic contract imprecision on an absurd input; worth a `try/except OverflowError` around the `isfinite` call someday, but it introduces and enables nothing.\n\nManifest doctrine, auth wiring (`_ingest_auth_error` keyed off the ingest token, not the fixture's middleware token), SQL parameterization, and the upsert semantics are all unchanged or correct.\n\nVERDICT: CLEAR"
+ }
+}
