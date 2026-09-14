@@ -140,7 +140,11 @@ def cached_parse_file(
                 return [Symbol(**sd) for sd in json.loads(row[0])]
             except (ValueError, TypeError) as exc:
                 logger.debug("parse cache deserialize failed for %s (%s); reparsing", filename, exc)
-    except sqlite3.Error as exc:
+    except (sqlite3.Error, OSError) as exc:
+        # OSError too: _connect mkdirs the cache dir, and a path that cannot
+        # be created (a file where the directory should be, a permission
+        # denial) is a cache failure like any other - the contract is a
+        # slower miss, never a crash out of the indexer.
         logger.debug("parse cache read failed (%s); reparsing", exc)
         return parse_file(content, filename, language, source_bytes=source_bytes, repo=repo)
 
@@ -161,6 +165,6 @@ def cached_parse_file(
                 logger.debug("parse cache evicted %d oldest row(s) to honor cap", evicted)
         finally:
             conn.close()
-    except (sqlite3.Error, TypeError, ValueError) as exc:
+    except (sqlite3.Error, OSError, TypeError, ValueError) as exc:
         logger.debug("parse cache write failed for %s (%s)", filename, exc)
     return symbols
