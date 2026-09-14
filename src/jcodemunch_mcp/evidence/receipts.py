@@ -235,6 +235,16 @@ def record_receipt(envelope: Optional[dict]) -> Optional[str]:
     if not isinstance(eid, str) or not eid:
         return None
     payload = _canonical({k: v for k, v in envelope.items() if k != "evidence_id"})
+    # Store the JSON-native form. `_canonical` (the id, the collision check)
+    # renders a non-native value with default=str, but `lookup` and
+    # `envelope_json` did not, so an envelope carrying a Path/datetime/set
+    # stored fine and then raised TypeError on every read - a receipt that
+    # could be minted but never cited. Normalised once, here, so every read
+    # sees exactly what the id was computed over.
+    try:
+        stored = json.loads(json.dumps(envelope, default=str))
+    except (TypeError, ValueError):
+        return None
     with _lock:
         if eid in _collisions:
             return None
@@ -251,7 +261,7 @@ def record_receipt(envelope: Optional[dict]) -> Optional[str]:
                 )
                 return None
             return eid
-        _receipts[eid] = {"envelope": envelope, "payload": payload}
+        _receipts[eid] = {"envelope": stored, "payload": payload}
         ref = envelope.get("absence_ref")
         if isinstance(ref, str) and ref:
             _absence_links[ref] = eid

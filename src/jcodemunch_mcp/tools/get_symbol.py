@@ -428,6 +428,20 @@ def get_symbol_source(
     start = time.perf_counter()
     context_lines = max(0, min(context_lines, 50))
 
+    # A misspelt mode ("git-sha", "GIT_SHA") used to fall through every
+    # `== "git_sha"` check and run the cache-only verification silently - the
+    # caller asked for an externally-attested comparison and got the weaker
+    # one with no sign. Validated up front like the bounds below.
+    if verify_against not in ("cache", "git_sha"):
+        return {
+            "error": (
+                f"Invalid verify_against {verify_against!r}. Must be 'cache' "
+                "(default, self-consistency against the local index cache) or "
+                "'git_sha' (externally-attested comparison against the git "
+                "commit the index recorded)."
+            )
+        }
+
     # Bounded-source mode: validated up-front so a bad bound rejects fast and the
     # contract is unambiguous (see docstring). Default (no bounds) is untouched.
     bounds_requested = any(

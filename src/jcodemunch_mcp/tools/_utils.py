@@ -20,6 +20,31 @@ _bare_name_cache: dict[str, tuple[float, dict[str, list[str]]]] = {}
 _BARE_NAME_LOCK = threading.Lock()
 
 
+def file_bytes_for_savings(index, files) -> int:
+    """Bytes the caller would have read without the tool: the sum over the
+    DISTINCT files in ``files`` of ``index.file_sizes[f]``, falling back to the
+    file's symbols' ``byte_length`` when the index carries no size for it.
+
+    ``file_sizes`` is populated by the SQLite store's richer indexing and is
+    EMPTY on a view built without stored contents (a fresh ``index_folder``
+    view, a selective snapshot), so a baseline that trusts it alone reads
+    zero there and every ``tokens_saved`` derived from it says the tool
+    saved nothing. The symbols' own sizes are the floor in that case.
+    """
+    wanted = {f for f in files if f}
+    if not wanted:
+        return 0
+    sizes = getattr(index, "file_sizes", None) or {}
+    missing = {f for f in wanted if not int(sizes.get(f, 0) or 0)}
+    by_symbols: dict[str, int] = {}
+    if missing:
+        for s in getattr(index, "symbols", None) or []:
+            f = s.get("file", "")
+            if f in missing:
+                by_symbols[f] = by_symbols.get(f, 0) + int(s.get("byte_length", 0) or 0)
+    return sum(int(sizes.get(f, 0) or 0) or by_symbols.get(f, 0) for f in wanted)
+
+
 def ledger_base_path(store) -> "Optional[str]":
     """The storage root a ranking-ledger row belongs to (v1.108.188).
 

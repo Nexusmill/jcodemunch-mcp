@@ -214,6 +214,12 @@ def find_unused_paths(
         excluded_tests = 0
         excluded_entry_points = 0
         rescued_by_column_hit = 0
+        # The loop used to `break` at max_results, so every _meta counter
+        # below stopped counting at the same row - a test file or a rescued
+        # dbt model later in the scan was never even inspected and read as
+        # 0, with `truncated` the only hint. The scan now runs to the end;
+        # only the RETURNED list is capped.
+        total_candidates = 0
         results: list[dict] = []
         for r in rows:
             file_path = r["file"] or ""
@@ -261,9 +267,9 @@ def find_unused_paths(
             }
             if unused_columns_list is not None:
                 entry["unused_columns"] = unused_columns_list
-            results.append(entry)
-            if len(results) >= max_results:
-                break
+            total_candidates += 1
+            if len(results) < max_results:
+                results.append(entry)
 
         # Total scanned for the _meta breakdown
         total_scanned = conn.execute("SELECT COUNT(*) AS n FROM symbols").fetchone()["n"]
@@ -276,7 +282,7 @@ def find_unused_paths(
         "since_days": since_days,
         "cutoff_iso": cutoff,
         "results": results,
-        "total_unused": len(results),
+        "total_unused": total_candidates,
         "_meta": {
             "timing_ms": round(elapsed, 1),
             "total_symbols_scanned": total_scanned,
@@ -285,7 +291,7 @@ def find_unused_paths(
             "rescued_by_column_hit": rescued_by_column_hit,
             "runtime_data_present": True,
             "runtime_columns_present": columns_present,
-            "truncated": len(results) >= max_results,
+            "truncated": total_candidates > max_results,
             "tip": (
                 "no_runtime_evidence = never observed in any ingested trace. "
                 "stale_only = observed before --since-days cutoff. "

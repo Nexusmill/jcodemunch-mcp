@@ -25,7 +25,7 @@ import time
 from typing import Optional
 
 from ..storage import IndexStore, record_savings, estimate_savings, cost_avoided
-from ._utils import load_view, index_status_to_tool_error, resolve_repo
+from ._utils import file_bytes_for_savings, load_view, index_status_to_tool_error, resolve_repo
 from .get_context_bundle import _count_tokens
 
 logger = logging.getLogger(__name__)
@@ -732,16 +732,8 @@ def assemble_task_context(
 
     _collect_files(entries)
     # A view built without stored file contents carries no file_sizes; the
-    # symbols' own byte_length is the floor in that case.
-    symbol_bytes_by_file: dict[str, int] = {}
-    for s in index.symbols:
-        f = s.get("file", "")
-        if f in touched_files:
-            symbol_bytes_by_file[f] = symbol_bytes_by_file.get(f, 0) + int(s.get("byte_length", 0) or 0)
-    raw_bytes = sum(
-        int(index.file_sizes.get(f, 0) or 0) or symbol_bytes_by_file.get(f, 0)
-        for f in touched_files
-    )
+    # symbols' own byte_length is the floor in that case (shared rule).
+    raw_bytes = file_bytes_for_savings(index, touched_files)
     response_bytes = total_tokens * 4
     tokens_saved = estimate_savings(raw_bytes, response_bytes)
     total_saved = record_savings(tokens_saved, tool_name="assemble_task_context")
