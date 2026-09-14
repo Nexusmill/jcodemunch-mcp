@@ -1,0 +1,70 @@
+{
+ "type": "CLEAR",
+ "commit": "a97e31778a9070a1cecf3b911c7b9b5140e4328d",
+ "when": "20260913-225117",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "16a183378959fa0feecb45a4588b2464d8cc8700432fa760e6302bd904002d14",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-224546",
+   "artifact": ".adversary\\reviews\\gate_20260913-224546.md"
+  },
+  "src/jcodemunch_mcp/cli/receipt.py": {
+   "sha": "43b233c399a07b48b3e2b79bb71f5698b2446614d070c200b4e5b1c03912c3dd",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-224546",
+   "artifact": ".adversary\\reviews\\gate_20260913-224546.md"
+  },
+  "src/jcodemunch_mcp/cli/skills.py": {
+   "sha": "cfbd04d98907de593e2b6537c039bbc676fad5e680af20c4687196052e1b8765",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-224546",
+   "artifact": ".adversary\\reviews\\gate_20260913-224546.md"
+  },
+  "src/jcodemunch_mcp/cli/upgrade.py": {
+   "sha": "a44c117dba274799dcadf536c8027090be6878b3b2a57c7645b10c900b431b0c",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-224546",
+   "artifact": ".adversary\\reviews\\gate_20260913-224546.md"
+  },
+  "src/jcodemunch_mcp/cli/whatsnew.py": {
+   "sha": "71ebc60e28a67c0a3f01aee3995dd01fdf6c7bd6c5eb1aaed984d57d0f7c32be",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-224546",
+   "artifact": ".adversary\\reviews\\gate_20260913-224546.md"
+  },
+  "src/jcodemunch_mcp/investigator/retrieval_counterfactual.py": {
+   "sha": "537c771f344258272e03141a31329d890aeff4da44238336b0f49533d9cec00b",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-224546",
+   "artifact": ".adversary\\reviews\\gate_20260913-224546.md"
+  },
+  "src/jcodemunch_mcp/parser/context/git_blame.py": {
+   "sha": "c1991f1c36488147e86956c19e0401cf1e9ed75228ae4f36d62b94dad62de3ac",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-224546",
+   "artifact": ".adversary\\reviews\\gate_20260913-224546.md"
+  },
+  "src/jcodemunch_mcp/tools/find_dead_code.py": {
+   "sha": "a18b626214e690d2609656d2a848b3c079e256c512cb699ac665fcac0e59779a",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-224546",
+   "artifact": ".adversary\\reviews\\gate_20260913-224546.md"
+  },
+  "src/jcodemunch_mcp/tools/get_dead_code_v2.py": {
+   "sha": "f073fc94624e1f5cbbd708cd3c3e715f03517ca516942fa3462d290690ab88aa",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-224546",
+   "artifact": ".adversary\\reviews\\gate_20260913-224546.md"
+  },
+  "tests/test_tail_batch4_reaudit.py": {
+   "sha": "1a8ca3e223d4034e164f0ee9389ec75f4b1dad326714052680124e333718e41e",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-224546",
+   "artifact": ".adversary\\reviews\\gate_20260913-224546.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-224546.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 64937, 'completion_tokens': 23741, 'total_tokens': 88678, 'cost': 0.02161105, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.02161105, 'upstream_inference_prompt_cost': 0.00974055, 'upstream_inference_completions_cost': 0.0118705}, 'completion_tokens_details': {'reasoning_tokens': 22752, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/cli/receipt.py', 'src/jcodemunch_mcp/cli/skills.py', 'src/jcodemunch_mcp/cli/upgrade.py', 'src/jcodemunch_mcp/cli/whatsnew.py', 'src/jcodemunch_mcp/investigator/retrieval_counterfactual.py', 'src/jcodemunch_mcp/parser/context/git_blame.py', 'src/jcodemunch_mcp/tools/find_dead_code.py', 'src/jcodemunch_mcp/tools/get_dead_code_v2.py', 'tests/test_tail_batch4_reaudit.py']\n\nAdversarial review of tail batch 4. I traced every hunk against the staged bytes and the author's claims; here is what I checked and what I found.\n\n**Per-fix verification (all claims held up):**\n\n1. **cli/skills.py** \u2014 Refresh path is sound: `_has_skill` gate unchanged, marker always present in `_build_skill_content()` output so a refresh can't produce an unmarked file; dry-run returns before any write/backup; up-to-date message retains the `\"already present\"` substring existing callers/tests match on. The `.md.bak` side effect now blocks `uninstall_claude_skill`'s empty-parent rmdir (returns \"parent dir kept\") \u2014 cosmetic, and that path already existed for foreign-file backups. Not a finding.\n2. **cli/whatsnew.py** \u2014 `lambda _m: replacement` is used verbatim by `re.sub`; the `\\d`/`\\n` failure mode is real and the fix is the canonical one. No behavior change for escape-free blocks.\n3. **git_blame.py** \u2014 `%aI` cannot contain `|`; `rsplit(\"|\", 1)` is strictly correct, including the no-`|` and empty-date degenerate lines (behavior identical to before there).\n4. **retrieval_counterfactual.py** \u2014 Doc-only + `GATES` reorder. The pre-existing inline comments in `explain_route` (\"# 2/3 -- curated rules\", \"# 4 -- anything to rank on?\") already documented rules-before-tokenize, and the new control test pins `decision_path == [\"catalog\", \"intent_rules\"]` with no `query_tokens` on a rule hit, so the docstring now matches the code it documents. No consumer of `GATES` ordering exists in the module (`explain_misses` sorts by count).\n5. **cli/receipt.py** \u2014 `isinstance(data, dict)` guard placed after the parse guard; `null`/list/scalar all read as absent; dict path untouched.\n6. **cli/upgrade.py** \u2014 `sys.executable -m jcodemunch_mcp` is guaranteed importable in the interpreter running `upgrade.py` (it *is* that package), so the fallback-only path is always viable; the removed `shutil` import has no remaining references in the file. The stated rationale (PATH shim belonging to a foreign install) is consistent with the #273 drift the command exists to cure.\n7. **find_dead_code.py / get_dead_code_v2.py** \u2014 I specifically hunted for regressions in the new `while cand.startswith(\"./\")` loop against the old `lstrip(\"./\")`:\n   - `./.github/x`, `././x`, `.\\x.js`, bare `.hidden/x` \u2014 fixed or improved.\n   - **Candidate `\"main\": \".\"` / `\"..\"`:** I initially suspected a regression (old `lstrip` collapsed `\".\"` to `\"\"`), but re-tracing: old code produced `joined = \"pkg/\"`, and the extension trials then built `\"pkg//index.js\"` \u2014 a double slash that never matches `pkg/index.js`. The new code produces `\"pkg/.\"` with the same failed trials. **Old and new behavior are identical (both miss); no regression.**\n   - Leading-`/` candidates (`\"main\": \"/abs/x.js\"` in a nested manifest) lose the old accidental `pkg/abs/x.js` match \u2014 but that input is nonstandard and was never resolvable by Node; not a real-world finding.\n   - Loop terminates (each iteration removes \u22652 chars); backslash normalization ordering change is behavior-preserving for every input I could construct.\n\n**Manifest:** the `get_dead_code_v2` row is an in-place mode-row update (no second entry); the seven new rows are wrapperless, absolute-keyed, with `rel` and full sha256 \u2014 canonical shape. All eight `output` filenames match their row's sha prefix, and all eight review artifacts appear in `git status`. No duplicate keys for any file in the staged blob.\n\n**Tests:** traced all 14 against the staged code \u2014 the skills refresh/backup/up-to-date sequence, the pipe-in-author blame parse (`rsplit` \u2192 `(\"John | Doe\", \"2026-01-01\")`), the verbatim-backslash sub, the non-dict parametrization, the upgrade argv assertion (`[:3]` of `[sys.executable, \"-m\", \"jcodemunch_mcp\", ...]`), and both dead-code modules' expected entry set all check out against the staged bytes.\n\nNo defect introduced or enabled that I can refute with the provided bytes.\n\nVERDICT: CLEAR"
+ }
+}
