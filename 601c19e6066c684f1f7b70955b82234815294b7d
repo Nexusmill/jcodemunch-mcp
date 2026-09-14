@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "601c19e6066c684f1f7b70955b82234815294b7d",
+ "when": "20260913-210557",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "6b2994fa31ece84dbb6659e5e93230e27d17e402271c54e4d754bb969ee9115a",
+   "model": "xai:grok-4.6",
+   "when": "20260913-210510",
+   "artifact": ".adversary\\reviews\\gate_20260913-210510.md"
+  },
+  "src/jcodemunch_mcp/stdio_guard.py": {
+   "sha": "dd832f6289613ea2dd50354dc8e28415f666b358c2728188081eddfae05e657c",
+   "model": "xai:grok-4.6",
+   "when": "20260913-210510",
+   "artifact": ".adversary\\reviews\\gate_20260913-210510.md"
+  },
+  "tests/test_stdio_guard_reaudit.py": {
+   "sha": "c917e8e5e8a888901260120c6cf8f7c943473cf9389018b90ebbd54e526f8901",
+   "model": "xai:grok-4.6",
+   "when": "20260913-210510",
+   "artifact": ".adversary\\reviews\\gate_20260913-210510.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-210510.md": "model: xai:grok-4.6 | usage: {'input_tokens': 20686, 'input_tokens_details': {'cached_tokens': 512}, 'output_tokens': 14316, 'output_tokens_details': {'reasoning_tokens': 14219}, 'total_tokens': 35002, 'num_sources_used': 0, 'num_server_side_tools_used': 0, 'cost_in_usd_ticks': 1265000000, 'context_details': {'input_tokens': 20686, 'output_tokens': 14316}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/stdio_guard.py', 'tests/test_stdio_guard_reaudit.py']\n\nThe failure-branch restore matches the three-step swap: after `dup2(stderr, stdout)` a wrap/`fdopen` error now `dup2(private_fd, stdout_fd)` before `(None, False)`, and a failed restore closes the dup and returns `(None, True)`. That matches fd state, the tests (including argument-eval `fdopen` before the forced `TextIOWrapper` raise), and the manifest row shape.\n\nVERDICT: CLEAR"
+ }
+}
