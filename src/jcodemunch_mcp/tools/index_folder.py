@@ -468,6 +468,90 @@ def _build_index_filters(
     )
 
 
+def fast_path_filters(
+    folder_path: Path,
+    walk_root,
+    *,
+    follow_symlinks: bool = False,
+    max_size: Optional[int] = None,
+    extra_ignore_patterns: Optional[list[str]] = None,
+    candidate_paths: Optional[list] = None,
+) -> tuple[_IndexFilters, list]:
+    """The per-file filter bundle for a change-driven (non-walk) entry point.
+
+    Returns ``(cfg, gitignore_specs)`` for ``_should_index_file``, built the
+    way the watcher fast path builds them - and, since the 2026-09-13
+    re-audit, the way ``index_file`` builds them too: a third entry point
+    that applied only the secret check let a hook-driven ``index_file`` add
+    a ``node_modules/`` or gitignored file the next full walk would prune
+    (the #351 flip-flop class, for every non-secret filter). One builder,
+    every route.
+
+    Tradeoffs accepted on this path for ~50ms per-event latency:
+      - gitignore loads root-level only (not per-subdir). Nested
+        .gitignores miss; documented in #306 as a known limit.
+      - is_binary_file disabled - the callers read file bytes
+        immediately after; a second open for binary sniffing is
+        wasteful. Extension check already rejects most binaries.
+
+    ``candidate_paths`` are the files about to be indexed: the package.json
+    forced-path exemption from the size cap (#25) is scanned for only when
+    one of them is actually over the cap, so the common case walks nothing.
+    """
+    effective_extra = get_extra_ignore_patterns(
+        extra_ignore_patterns, repo=str(folder_path)
+    )
+    extra_spec = None
+    if effective_extra:
+        try:
+            extra_spec = pathspec.PathSpec.from_lines("gitignore", effective_extra)
+        except Exception:
+            extra_spec = None
+
+    # Load root-level .gitignore once (string-prefix spec form).
+    gitignore_specs: list[tuple[str, "pathspec.PathSpec"]] = []
+    try:
+        root_gitignore = folder_path / ".gitignore"
+        if root_gitignore.is_file():
+            gi_content = root_gitignore.read_text(encoding="utf-8", errors="replace")
+            gi_spec = pathspec.PathSpec.from_lines("gitignore", gi_content.splitlines())
+            gitignore_specs.append((str(folder_path.resolve()) + os.sep, gi_spec))
+    except Exception:
+        pass
+
+    # ── forced_paths on the fast path (@dkiaulakis, 2026-07-27) ──
+    # The full walk exempts package.json entry points from the size cap
+    # (#25). This path passed an EMPTY set, so the same oversize file was
+    # indexed by a full walk and dropped as `too_large` by an incremental
+    # one — it appeared, then silently vanished on the next edit.
+    # `repo=` and `max_size` for the same reason the walks take them: a cap
+    # the project sets must reach every discovery entry point or the file
+    # appears on one route and vanishes on another (#429).
+    fast_max_size = get_max_file_size(max_size, repo=str(Path(walk_root).resolve()))
+
+    forced_paths: set = set()
+    for candidate in candidate_paths or ():
+        try:
+            if Path(candidate).stat().st_size > fast_max_size:
+                forced_paths = _scan_package_json_forced_paths(folder_path.resolve())
+                break
+        except OSError:
+            continue
+
+    cfg = _build_index_filters(
+        root=folder_path.resolve(),
+        follow_symlinks=follow_symlinks,
+        max_size=fast_max_size,
+        extra_spec=extra_spec,
+        forced_paths=forced_paths,
+        skip_dirs_regex=_build_skip_dirs_regex(),
+        check_binary=False,
+        check_filename=True,
+        respect_cachedir_tag=get_respect_cachedir_tag(repo=str(Path(walk_root).resolve())),
+    )
+    return cfg, gitignore_specs
+
+
 def _should_index_file(
     file_path: Path,
     cfg: _IndexFilters,
@@ -1696,81 +1780,14 @@ def index_folder(
             #   - is_binary_file disabled — the fast path reads file bytes
             #     immediately after; a second open for binary sniffing is
             #     wasteful. Extension check already rejects most binaries.
-            _fast_effective_extra = get_extra_ignore_patterns(
-                extra_ignore_patterns, repo=str(folder_path)
-            )
-            _fast_extra_spec = None
-            if _fast_effective_extra:
-                try:
-                    _fast_extra_spec = pathspec.PathSpec.from_lines(
-                        "gitignore", _fast_effective_extra
-                    )
-                except Exception:
-                    _fast_extra_spec = None
-
-            # Load root-level .gitignore once (string-prefix spec form).
-            _fast_gitignore_specs: list[tuple[str, "pathspec.PathSpec"]] = []
-            try:
-                _root_gitignore = folder_path / ".gitignore"
-                if _root_gitignore.is_file():
-                    _gi_content = _root_gitignore.read_text(
-                        encoding="utf-8", errors="replace"
-                    )
-                    _gi_spec = pathspec.PathSpec.from_lines(
-                        "gitignore", _gi_content.splitlines()
-                    )
-                    _fast_gitignore_specs.append(
-                        (str(folder_path.resolve()) + os.sep, _gi_spec)
-                    )
-            except Exception:
-                pass
-
-            # ── forced_paths on the fast path (@dkiaulakis, 2026-07-27) ──
-            # The full walk exempts package.json entry points from the size cap
-            # (#25). This path passed an EMPTY set, so the same oversize file was
-            # indexed by a full walk and dropped as `too_large` by an incremental
-            # one — it appeared, then silently vanished on the next edit.
-            #
-            # Scanning is NOT unconditional: _scan_package_json_forced_paths
-            # walks the tree, and this path exists to avoid exactly that per
-            # event. The exemption can only change an outcome for a file that is
-            # actually over the cap, so the scan is paid only when the change set
-            # contains one — the common case still walks nothing.
-            # `repo=` for the same reason the two walks below take it: this is a
-            # third discovery entry point, and a cap the project sets must reach
-            # all three or the file appears on one route and vanishes on another.
-            # `max_size` first for the same reason `repo=` is passed: this is
-            # the third discovery entry point, and a cap that reaches only two
-            # of them makes a file appear on one route and vanish on another
-            # (#429 follows the same rule the comment above states for repo).
-            _fast_max_size = get_max_file_size(
-                max_size, repo=str(Path(walk_root).resolve())
-            )
-
-            def _fast_forced_paths() -> set:
-                for _c in changed_paths:
-                    _p = _c[1] if isinstance(_c, (tuple, WatcherChange)) else _c
-                    try:
-                        if Path(_p).stat().st_size > _fast_max_size:
-                            return _scan_package_json_forced_paths(
-                                folder_path.resolve()
-                            )
-                    except OSError:
-                        continue
-                return set()
-
-            _fast_filter_cfg = _build_index_filters(
-                root=folder_path.resolve(),
-                follow_symlinks=follow_symlinks,
-                max_size=_fast_max_size,
-                extra_spec=_fast_extra_spec,
-                forced_paths=_fast_forced_paths(),
-                skip_dirs_regex=_build_skip_dirs_regex(),
-                check_binary=False,
-                check_filename=True,
-                respect_cachedir_tag=get_respect_cachedir_tag(
-                    repo=str(Path(walk_root).resolve())
-                ),
+            _fast_filter_cfg, _fast_gitignore_specs = fast_path_filters(
+                folder_path, walk_root,
+                follow_symlinks=follow_symlinks, max_size=max_size,
+                extra_ignore_patterns=extra_ignore_patterns,
+                candidate_paths=[
+                    (_c[1] if isinstance(_c, (tuple, WatcherChange)) else _c)
+                    for _c in changed_paths
+                ],
             )
 
             # Branch detection for watcher fast-path

@@ -9,7 +9,7 @@ from typing import Callable, Optional
 from .. import config as _config
 from ..parser import LANGUAGE_EXTENSIONS, get_language_for_path
 from ..parser.context import discover_providers, collect_metadata
-from ..security import validate_path, is_secret_file
+from ..security import validate_path
 from ..storage import IndexStore
 from ..storage.index_store import _file_hash, _get_git_head, _get_git_branch
 from ._indexing_pipeline import parse_and_prepare_incremental
@@ -133,20 +133,37 @@ def index_file(
     # Compute rel_path, hash, and mtime
     rel_path = file_path.relative_to(source_root).as_posix()
 
-    # Eligibility: match index_folder's discovery filter so a manual index_file
-    # call cannot add a credential file that the next full folder index would
-    # skip and then prune — the flip-flop in #351. is_secret_file already exempts
-    # source modules (e.g. secret_redaction.py) after the same-issue fix, so this
-    # only refuses actual credential files (.env, *.pem, secrets/db.yaml, …).
-    if is_secret_file(rel_path):
+    # Eligibility: the SAME filter bundle the folder walk and the watcher fast
+    # path apply, so a manual index_file call cannot add a file the next full
+    # folder index would skip and then prune - the flip-flop in #351. This
+    # used to check secrets alone, which left every other filter open: a
+    # hook-driven index_file on node_modules/x.js, a gitignored build output,
+    # an oversize file or one under a CACHEDIR.TAG landed in the index and
+    # vanished on the next walk.
+    from .index_folder import _should_index_file, fast_path_filters  # noqa: PLC0415
+
+    _cfg, _gitignore_specs = fast_path_filters(
+        source_root, source_root, candidate_paths=[file_path],
+    )
+    _ok, _reason, _, _warning = _should_index_file(file_path, _cfg, _gitignore_specs)
+    if not _ok and _reason != "wrong_extension":  # that one keeps its own message below
+        _what = {
+            "secret": "secret/credential file",
+            "skip_dir": "file under a skipped directory",
+            "gitignore": "gitignored file",
+            "extra_ignore": "file matching an extra ignore pattern",
+            "too_large": "file over the size cap",
+            "cache_dir": "file under a CACHEDIR.TAG directory",
+            "nested_worktree": "file inside a nested worktree",
+        }.get(_reason, f"file ({_reason})")
         return {
             "success": False,
             "error": (
-                f"Skipped secret/credential file: {rel_path}. "
+                f"Skipped {_what}: {rel_path}. "
                 "Folder indexing skips this file too, so indexing it here would "
                 "not survive the next full index."
             ),
-            "skipped": "secret",
+            "skipped": _reason,
         }
 
     # Check language support
