@@ -81,7 +81,13 @@ SHAPE_SYMBOL = "symbol"
 
 
 def _norm_file(path) -> str:
-    return str(path or "").replace("\\", "/").lstrip("./")
+    # A literal `./` prefix, never a character class: str.lstrip("./") also
+    # ate the dot of `.github/ci.py`, so the receipt bound the wrong subject
+    # file (same class as handoff._norm_file, re-audit 2026-09-11).
+    p = str(path or "").replace("\\", "/")
+    while p.startswith("./"):
+        p = p[2:]
+    return p
 
 
 def _verdict_shape(verdict: Optional[dict]) -> Optional[str]:
@@ -742,7 +748,13 @@ def mint(
             # re-implement the refusal rules; it points at the scan they judge.
             absence_ref = _handoff.absence_ref_for(tool, repo, query, arguments)
             record = _handoff.absence_record(absence_ref)
-            refusal = _handoff.absence_refusal(record) if record else None
+            # No scan on record is not a provable absence: finalization refuses
+            # a receipt whose frozen record is None, so the advisory flag must
+            # not say the opposite at mint time.
+            if record:
+                refusal = _handoff.absence_refusal(record)
+            else:
+                refusal = "no scan is on record for this query, so absence is not proven"
             envelope = receipts.build_envelope(
                 proof_kind=absence_kind,
                 subject={"repo_identity": identity, "query": query.strip()},
