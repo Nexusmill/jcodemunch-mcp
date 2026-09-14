@@ -1,0 +1,40 @@
+{
+ "type": "CLEAR",
+ "commit": "e4cb678750ac756493d0c09758530b324c9f0df5",
+ "when": "20260913-185440",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "0f799626cecd3d963e40286c4925b261fafda847d490dc36cc0be9d3b3ba93b4",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-184615",
+   "artifact": ".adversary\\reviews\\gate_20260913-184615.md"
+  },
+  "src/jcodemunch_mcp/tools/_scip_consume.py": {
+   "sha": "2ae4c92d335d4b4209d8bd8a8bf81f7e64686861a6e832e9288cb846099bba7b",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-184615",
+   "artifact": ".adversary\\reviews\\gate_20260913-184615.md"
+  },
+  "src/jcodemunch_mcp/tools/check_delete_safe.py": {
+   "sha": "5c44e87ad442eca4c0adb7e44f414b951cb6658161e930033adf7811072c86bf",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-184615",
+   "artifact": ".adversary\\reviews\\gate_20260913-184615.md"
+  },
+  "src/jcodemunch_mcp/tools/check_edit_safe.py": {
+   "sha": "5a41cb69399b8e8d5d5a28d7fb4bc5efb42601c151e83f86d668b90606f6428a",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-184615",
+   "artifact": ".adversary\\reviews\\gate_20260913-184615.md"
+  },
+  "tests/test_scip_same_file_caller_reaudit.py": {
+   "sha": "ea45a824e34fa9ae3064e7845253292e29255491f1b9dc7d76ad55e990189b72",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-184615",
+   "artifact": ".adversary\\reviews\\gate_20260913-184615.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-184615.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 28579, 'completion_tokens': 20585, 'total_tokens': 49164, 'cost': 0.01457935, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.01457935, 'upstream_inference_prompt_cost': 0.00428685, 'upstream_inference_completions_cost': 0.0102925}, 'completion_tokens_details': {'reasoning_tokens': 19813, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/tools/_scip_consume.py', 'src/jcodemunch_mcp/tools/check_delete_safe.py', 'src/jcodemunch_mcp/tools/check_edit_safe.py', 'tests/test_scip_same_file_caller_reaudit.py']\n\nVerification narrative \u2014 what I checked against the staged bytes before concluding:\n\n**Core fix (`_scip_consume.scip_reference_files`).** The added `AND e.from_symbol_id != e.to_symbol_id` is surgically equivalent-plus: every self-edge (`from == to`) necessarily contributes only to the target's own file (the FROM symbol *is* the target, so `s_from.file` is the defining file), so the old consumer-side `pop(target_file)` removed exactly two classes of rows \u2014 self-edges and same-file different-symbol edges. The new predicate removes only the first, in the one place all three callers share. NULL semantics are unchanged (a NULL `from_symbol_id` was already dropped by the inner JOIN; a NULL `to_symbol_id` never matched the WHERE). Definition edges remain excluded by the pre-existing `kind = 'reference'` filter, so the rebuttal's claim that every popped row was a genuine `reference` edge is consistent with the query as staged.\n\n**Consumers.** Both pops removed; the loops, verdict chains, `scip_block` gating (`if _scip_files:` in delete, `if scip_external_count:` in edit), and `_meta.scip` attachment are otherwise untouched and remain valid Python with unchanged response schemas. The new same-file blocker is strictly conservative for a safety preflight, and it now matches the text channel's #406 semantics (definition is the exclusion unit, not the file). The `signature_impact` / `scip_referenced` tiers firing on a same-file compiler-verified caller is semantically correct \u2014 a same-file caller does depend on the contract; only the \"external/cross-repo\" phrasing in one action string is now slightly loose, which is cosmetic and the blocker itself carries the true file.\n\n**Third caller.** `find_references` inherits the self-edge exclusion. Its only possible output change is dropping a recursive symbol's own file when the self-edge was the sole evidence \u2014 semantically aligned with the helper's newly documented \"who uses this\" contract, redundant with the text channel for literal recursion, and covered by the author's existing reader tests. `get_blast_radius` is untouched and uses its own inline query, so it is unaffected either way.\n\n**Tests.** The battery is internally consistent with the staged bytes: on pre-fix bytes the helper-recursive test, delete-verdict test, and edit-verdict test are genuinely RED (no `from != to` filter / file-level pop), and the two controls are genuinely GREEN (the same-file different-symbol edge already reached the helper; the pop lived in the consumers). Injected schema columns match what the production query and `scip_meta_and_stale` read; staleness is neutralized (empty/absent `git_head` \u2192 `stale=False`), so the SCIP channel is live in every assertion. All asserted keys (`verdict`, `signals.scip_external_ref_count`, `blockers[].kind/file`, `_meta.scip` absence) exist in the staged tool outputs, and the recursive control correctly asserts no `_meta.scip` in both tools.\n\n**Manifest.** 51 entries, absolute keys with `rel` + per-mode tables, full 64-char shas, no duplicates, no wrapper, no relative-keyed rows; the `check_delete_safe` row is an in-place delta (old sha replaced, not a second entry); the three new artifact filenames match the `output` paths exactly, including the `tools___scip_consume` triple-underscore. The orphaned prior `68d723db` artifact is retained deliberately as the delta base \u2014 not a finding.\n\nNo defect found that the change introduces or enables.\n\nVERDICT: CLEAR"
+ }
+}
