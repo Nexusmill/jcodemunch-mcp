@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "1a98f13a0cbf259166377bd1d7dee546efe0829c",
+ "when": "20260913-212702",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "f4037d057aba304218a83c4e02ebc806060a85a60b497c762059c608f3995a45",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-212500",
+   "artifact": ".adversary\\reviews\\gate_20260913-212500.md"
+  },
+  "src/jcodemunch_mcp/tools/get_watch_status.py": {
+   "sha": "9dadd8251502fd58ad669e683ea5592f0ac3de5fea8a1668097671834b78a2ca",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-212500",
+   "artifact": ".adversary\\reviews\\gate_20260913-212500.md"
+  },
+  "tests/test_get_watch_status_reaudit.py": {
+   "sha": "29115c704fa22e4aa3be2f631a230cd44d090f1754f736578e582681f6cd6e6a",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-212500",
+   "artifact": ".adversary\\reviews\\gate_20260913-212500.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-212500.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 20583, 'completion_tokens': 10374, 'total_tokens': 30957, 'cost': 0.00827445, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.00827445, 'upstream_inference_prompt_cost': 0.00308745, 'upstream_inference_completions_cost': 0.005187}, 'completion_tokens_details': {'reasoning_tokens': 9633, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/tools/get_watch_status.py', 'tests/test_get_watch_status_reaudit.py']\n\n## Adversarial review\n\n**Scope of the change:** `_reindex_key` loses its `except Exception \u2192 folder-path` fallback and now raises; `get_watch_status` catches per-repo, emits `reindex_state_unresolved`/`reindex_error`/`any_unresolved`, and folds unresolved into `any_failing`. New test file; one new manifest row.\n\n**Checks performed against the staged bytes:**\n\n1. **Fallback-removal blast radius.** The only production caller of `_reindex_key` visible is `get_watch_status` itself, and the call is now fully wrapped in `try/except Exception` with the default status dict pre-initialized *inside the loop* (no shared-mutable-default issue; `status` correctly reverts to neutral defaults on failure). The rebuttal's signature claim (`(folder, storage_path) -> str`, raising form) is consistent with the two named test files monkeypatching it with bare-key lambdas \u2014 a replaced callable is unaffected by raise-vs-fallback. No other call site is visible in the provided bytes; the full-suite claim (8174 passed) covers the rest.\n\n2. **Aggregate correctness.** `any_failing` now includes `or unresolved`; `any_unresolved` is set only when `unresolved` is truthy (always a non-empty `TypeName: message` string). The cold-process gate (`has_any_reindex_state()`) is untouched \u2014 a process with no reindex state still resolves nothing, so the perf fix and its documented limitation are unchanged, not worsened.\n\n3. **False-positive direction.** New failure modes surfaced (deleted source root, broken path_map, git probe failure) all land on the conservative side (unresolved + failing, with `exists` and `reindex_error` for diagnosis) \u2014 the intended contract for a pre-trust health check. The fixture also demonstrates non-git directories resolve fine, so \"every non-git repo now permanently failing\" is not a real scenario.\n\n4. **Test validity.** The monkeypatch targets `jcodemunch_mcp.watcher._local_repo_id`, and `_reindex_key` does `from ..watcher import _local_repo_id` *inside the function body*, so the patch is picked up at call time \u2014 the RED test genuinely exercises the new path. The RED-on-old-bytes story checks out (old fallback \u2192 folder-path key \u2192 fresh default \u2192 assertions fail). Control tests are coherent with `get_reindex_status`'s implied key shape. No cross-test pollution: keys are per-tmp-path hashes; `has_any_reindex_state()` being True from a prior test is harmless here.\n\n5. **Manifest.** Counted the staged manifest: exactly 62 entries; the single new row is for `get_watch_status.py` (no prior entry existed, no duplicate), keyed by absolute source path with `rel`, `modes` table, full sha256, and an `output` file that is itself staged (`A` in name-status). Canonical shape per repo doctrine \u2014 not a finding. JSON structure is valid (no trailing comma; missing trailing newline is pre-existing).\n\n6. **Contract/API surface.** Only additive keys on the returned dict (`any_unresolved`, per-repo `reindex_state_unresolved`/`reindex_error`) \u2014 backward-compatible for consumers. `except Exception` (not `BaseException`) is correct; `service_status` handling untouched.\n\nNo logic error, broken caller, unhandled path, or contract break introduced or enabled by this diff was found.\n\nVERDICT: CLEAR"
+ }
+}
