@@ -171,10 +171,10 @@
   "rel": "src\\jcodemunch_mcp\\tools\\check_delete_safe.py",
   "modes": {
    "bug": {
-    "sha": "68d723db1d40aa3c30ed9a50cd398419d56da8ccd38b4132931b41eaf1432e87",
-    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__tools__check_delete_safe.py__bug__68d723db.md",
-    "reviewed_at": "2026-09-05 23:30",
-    "model": "claude-fable-5-1 (Phase-3 gate over grok-4.3)",
+    "sha": "634f3bf9b136785c782b9a09dae2b1dc0666a1ec69b735da4d3670f53ed9df01",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__tools__check_delete_safe.py__bug__634f3bf9.md",
+    "reviewed_at": "2026-09-13 20:05",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summaries, artifacts reaudit/jcm/)",
     "cost": 0.0
    }
   }
@@ -583,6 +583,30 @@
     "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__tools__register_edit.py__bug__6da292d4.md",
     "reviewed_at": "2026-09-13 19:52",
     "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summary, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\tools\\_scip_consume.py": {
+  "rel": "src\\jcodemunch_mcp\\tools\\_scip_consume.py",
+  "modes": {
+   "bug": {
+    "sha": "3abfeac7c0e094cc2fe2a0541d7907ea31b304b857049f483d3d1e2842784584",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__tools___scip_consume.py__bug__3abfeac7.md",
+    "reviewed_at": "2026-09-13 20:05",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summaries, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\tools\\check_edit_safe.py": {
+  "rel": "src\\jcodemunch_mcp\\tools\\check_edit_safe.py",
+  "modes": {
+   "bug": {
+    "sha": "4d5b2007988b65563b7678afcea02ed0dcce1dc1d1a976833572016c1836fb57",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__tools__check_edit_safe.py__bug__4d5b2007.md",
+    "reviewed_at": "2026-09-13 20:05",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summaries, artifacts reaudit/jcm/)",
     "cost": 0.0
    }
   }

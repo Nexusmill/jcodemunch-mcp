@@ -320,8 +320,12 @@ def check_delete_safe(
     scip_external_count = 0
     scip_test_count = 0
     scip_block: Optional[dict] = None
+    # scip_reference_files() excludes the target's own recursive edge by symbol
+    # identity; a same-file entry here is a different symbol the compiler
+    # proved calls the target, and it must not be discarded (the old
+    # `_scip_files.pop(target_file)` did exactly that - the file is not the
+    # unit of exclusion, the definition is; see the Signal 3 comment).
     _scip_files, _scip_meta, _scip_stale = scip_reference_files(store, owner, name, target_id)
-    _scip_files.pop(target_file, None)  # self-references are not external uses
     for _f in sorted(_scip_files):
         if _is_test_file(_f):
             scip_test_count += 1

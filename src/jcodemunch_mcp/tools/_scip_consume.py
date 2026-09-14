@@ -108,7 +108,11 @@ def scip_reference_files(store, owner: str, name: str, target_id: str):
     compiler proved reference the target, which is exactly the "who uses this"
     signal the delete/edit-safety preflights need (it catches dynamic-dispatch
     and barrel-re-export call sites the import graph and text search miss).
-    Excluding the target's own file is the caller's job. Honest-empty
+    The target's own recursive edge (from == to) is excluded here, by symbol
+    identity; a same-file edge from a DIFFERENT symbol is a genuine use and
+    is kept - the file is not the unit of exclusion (the preflights used to
+    pop the target's file wholesale and threw away compiler-verified
+    same-file callers; #406's defect one channel over). Honest-empty
     ``({}, {}, False)`` when no SCIP data has been ingested.
     """
     if not target_id:
@@ -124,6 +128,7 @@ def scip_reference_files(store, owner: str, name: str, target_id: str):
             FROM scip_edges e
             JOIN symbols s_from ON s_from.id = e.from_symbol_id
             WHERE e.kind = 'reference' AND e.to_symbol_id = ?
+              AND e.from_symbol_id != e.to_symbol_id
             GROUP BY s_from.file
             """,
             (target_id,),
