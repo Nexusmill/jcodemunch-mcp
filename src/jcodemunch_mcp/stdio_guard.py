@@ -48,6 +48,13 @@ def claim_stdout() -> tuple[Optional[TextIO], bool]:
     non-file object, or any environment without real file descriptors, this
     returns ``(None, False)`` and changes nothing. A server that starts with
     the old hazard beats a server that will not start.
+
+    "Changes nothing" is a statement about fd 1, not only about the return
+    value: a failure AFTER fd 1 was pointed at stderr puts the original
+    stdout back before returning ``(None, False)``. If even that restore
+    fails, the answer is ``(None, True)`` — fd 1 IS stderr now, there is no
+    working stdout, and a transport that writes to ``sys.stdout`` regardless
+    is writing frames the client will never see.
     """
     try:
         stdout_fd = sys.stdout.fileno()
@@ -82,6 +89,17 @@ def claim_stdout() -> tuple[Optional[TextIO], bool]:
             write_through=True,
         )
     except (OSError, ValueError):
+        # fd 1 already points at stderr here. Put the original back first,
+        # or `(None, False)` tells the caller nothing moved while every byte
+        # it writes to stdout from now on lands on stderr.
+        try:
+            os.dup2(private_fd, stdout_fd)
+        except OSError:
+            try:
+                os.close(private_fd)
+            except OSError:
+                pass
+            return None, True
         try:
             os.close(private_fd)
         except OSError:
