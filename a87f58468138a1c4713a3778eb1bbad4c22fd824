@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "a87f58468138a1c4713a3778eb1bbad4c22fd824",
+ "when": "20260913-194357",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "c59cb67753e791f2cffae95782003f33421d133d4a2740ba5296876c4bd8e5d9",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-193323",
+   "artifact": ".adversary\\reviews\\gate_20260913-193323.md"
+  },
+  "src/jcodemunch_mcp/hook_event.py": {
+   "sha": "ee9cc3279e8d22cab0e84d863f6fc0502161111532304519627dbd1437dcb8cd",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-193323",
+   "artifact": ".adversary\\reviews\\gate_20260913-193323.md"
+  },
+  "tests/test_hook_event_reaudit.py": {
+   "sha": "841a9b8e302a39bbe5558d669a471e2fecceaa9023156212f0e26b8925bdc38a",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-193323",
+   "artifact": ".adversary\\reviews\\gate_20260913-193323.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-193323.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 18511, 'completion_tokens': 9614, 'total_tokens': 28125, 'cost': 0.00568015385, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.00568015385, 'upstream_inference_prompt_cost': 0.00207971085, 'upstream_inference_completions_cost': 0.003600443}, 'completion_tokens_details': {'reasoning_tokens': 8859, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/hook_event.py', 'tests/test_hook_event_reaudit.py']\n\n## Adversarial review\n\n**Scope:** `_resolve_worktree_path` hardening + `handle_hook_event` ValueError gate + new tests + one manifest row.\n\n**Containment check semantics** (`src/jcodemunch_mcp/hook_event.py`, `_resolve_worktree_path`):\n- `candidate = (root / name).resolve()` then `root not in candidate.parents` \u2014 verified against the bypass shapes: `..`-walkouts (lexical normalization on non-existent tails catches `../../x`, `a/../../x`, bare `..`), absolute names (pathlib `/` replaces the root; then parents-check fails), Windows drive-relative names (`C:x` rejoins via CWD-on-drive, resolved candidate falls outside root \u2192 refused), candidate equal to root itself (`root` \u2209 `root.parents`, per the documented \"root is not a worktree\"). On Windows, `PureWindowsPath` equality/hash is case-folded, so no case-spelling bypass of the membership test. Symlinked components are consistent on both sides since `root` is realpath'd first and the candidate re-resolves through it; a symlink *inside* the root pointing out now resolves out and is refused (correct hardening, not a regression for nested names).\n- Error path in `handle_hook_event`: `except ValueError` \u2192 stderr + `sys.exit(1)` before `mkdir`, git invocation, or `_append_manifest` \u2014 matches the module's existing idiom; `sys` is imported; both `create` and `remove` flow through the single `elif cwd and name:` branch, so no unguarded caller remains in the module. The `worktreePath` branches are untouched, so Claude Code's explicit-path removes are unaffected. Non-`ValueError` failures from `resolve()` (OSError/RuntimeError on pathological symlink loops) are uncaught, but Python still exits 1 and the default-root `.resolve()` is the only newly added filesystem touch \u2014 pathological setups only, no behavioral break for hook consumers that read exit codes.\n\n**Pre-existing behavior preserved:** for in-root names the resolved string is byte-identical to before (handle_hook_event already re-resolved the return value); branch naming, argv-shaped git calls, manifest append/replay, and the non-fatal remove semantics are untouched. Names previously escaping the root now exit 1 on remove, but that is the fix's stated purpose and an explicit `worktreePath` remove remains the escape hatch.\n\n**Tests** (`tests/test_hook_event_reaudit.py`): traced every test against the new bytes \u2014 exit code, stderr assertion, \"manifest never created\" on refusals, mocked argv position (`add` + 1 = resolved target), and the two-line manifest replay/`read_manifest` set equality in the control. All assertions are consistent with the implementation; the claimed 7-RED/1-control-green split on the old bytes checks out arithmetically (3 parametrized traversals + absolute + configured-base + remove + root-itself). The `_get_worktree_base`/stdin/subprocess patch shape matches how `handle_hook_event` actually consumes them.\n\n**Manifest row:** the added `_manifest.json` entry for `hook_event.py` is a first entry for that file (no prior key exists in the manifest), absolute-keyed with `rel` + `modes` + full sha \u2014 canonical shape per doctrine; JSON balance verified against the full staged bytes; the referenced review artifact `src__jcodemunch_mcp__hook_event.py__bug__1410aafa.md` is staged.\n\nNo defect introduced or enabled by this change survived scrutiny.\n\nVERDICT: CLEAR"
+ }
+}
