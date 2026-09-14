@@ -645,12 +645,27 @@ def get_dead_code_v2(
         called_names_by_file: dict[str, set[str]] = {}
         for (caller_file, called_name) in callers_by_name:
             called_names_by_file.setdefault(caller_file, set()).add(called_name)
+        # Every name called from ANY indexed symbol. For a METHOD the import
+        # graph is not a bound on where its callers live: an instance travels
+        # wherever it is passed or returned (``svc.make()`` hands ``Impl()`` to
+        # ``main``, which calls ``.run()`` without ever importing ``impl``), and
+        # the call IS in the AST index - in a file the importer scoping below
+        # never looked at. So methods are matched here, repo-wide, exactly as
+        # the call_graph_only fallback already does; plain functions keep the
+        # importer scoping (they must be imported by name to be called).
+        all_called_names: set[str] = set()
+        for _names in called_names_by_file.values():
+            all_called_names.update(_names)
         for sym in index.symbols:
             if sym.get("kind") not in ("function", "method"):
                 continue
             sym_file = sym.get("file", "")
             sym_name = sym.get("name", "")
             if not sym_name or not sym_file:
+                continue
+            if sym.get("kind") == "method":
+                if sym_name in all_called_names:
+                    callee_has_caller.add(sym["id"])
                 continue
             # Check the symbol's own file (intra-file calls) and any importing
             # file. Same-file callers were missed pre-1.80.10, which produced
@@ -765,8 +780,12 @@ def get_dead_code_v2(
         if sym_file not in reachable_files:
             signals.append("unreachable_file")
 
-        # Signal 2: No callers in the call graph
-        if sid not in callee_has_caller:
+        # Signal 2: No callers in the call graph. Protocol (dunder) methods
+        # are invoked by syntax, never by a name token, so this by-name
+        # signal cannot measure them and abstains - it used to fire on every
+        # one of them, landing live ``__init__``/``__enter__``/``__eq__`` at
+        # 0.67 for being used correctly.
+        if sid not in callee_has_caller and not _is_protocol_method(sym):
             signals.append("no_callers")
 
         # Signal 3: Not mentioned in any barrel/init export
@@ -908,6 +927,22 @@ def get_dead_code_v2(
     return result
 
 
+def _is_protocol_method(sym: dict) -> bool:
+    """A dunder method - invoked by language syntax, never by a name token.
+
+    ``with`` calls ``__enter__``/``__exit__``, ``==`` calls ``__eq__``,
+    ``for`` calls ``__iter__``, ``Box()`` calls ``__init__``: no call site
+    ever spells the name, so a by-name caller signal cannot measure these
+    and must abstain rather than fire on every one of them. Same rule as
+    #408 one level down: a signal that cannot discriminate does not vote.
+    """
+    n = sym.get("name", "")
+    return (
+        sym.get("kind") == "method"
+        and len(n) > 4 and n.startswith("__") and n.endswith("__")
+    )
+
+
 def _is_test_file(file_path: str) -> bool:
     fp = file_path.replace("\\", "/")
     fn = fp.rsplit("/", 1)[-1]
@@ -987,7 +1022,7 @@ def _call_graph_only_dead_code(
                for d in (sym.get("decorators") or [])):
             continue
         total_analysed += 1
-        if sym_name in called_names:
+        if sym_name in called_names or _is_protocol_method(sym):
             continue
         seen.add(sid)
         dead_symbols.append({

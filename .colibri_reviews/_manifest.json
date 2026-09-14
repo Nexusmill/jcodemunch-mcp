@@ -610,5 +610,17 @@
     "cost": 0.0
    }
   }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\tools\\get_dead_code_v2.py": {
+  "rel": "src\\jcodemunch_mcp\\tools\\get_dead_code_v2.py",
+  "modes": {
+   "bug": {
+    "sha": "da02bd8cd4a8618f9470bb795b9086ed3694cd4f987d5a4f4a1b81832e260647",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__tools__get_dead_code_v2.py__bug__da02bd8c.md",
+    "reviewed_at": "2026-09-13 20:20",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summary, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
  }
 }
