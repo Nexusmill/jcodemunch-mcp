@@ -106,7 +106,10 @@ def update_readme(readme_path: Path, block: str) -> bool:
         re.DOTALL,
     )
     replacement = f"{_WHATSNEW_BEGIN}\n{block}\n{_WHATSNEW_END}"
-    new_text = pattern.sub(replacement, text)
+    # A callable, not a string: re.sub re-interprets backslash sequences in
+    # a string replacement, so a changelog title with `\d` raised re.error
+    # and one with `\n` broke into two lines.
+    new_text = pattern.sub(lambda _m: replacement, text)
     if new_text == text:
         return False
     readme_path.write_text(new_text, encoding="utf-8")

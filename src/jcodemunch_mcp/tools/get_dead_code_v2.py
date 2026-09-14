@@ -252,7 +252,9 @@ def _package_json_entries(index, store, owner, repo_name) -> set[str]:
 
         pkg_dir = f.replace("\\", "/").rsplit("/", 1)[0] if "/" in f else ""
         for cand in candidates:
-            cand = cand.lstrip("./").replace("\\", "/")
+            cand = cand.replace("\\", "/")
+            while cand.startswith("./"):  # a literal prefix; lstrip("./") ate `.github/x`'s dot
+                cand = cand[2:]
             joined = f"{pkg_dir}/{cand}" if pkg_dir else cand
             joined = joined.lstrip("/")
             # Try the literal path; then try resolve_specifier semantics

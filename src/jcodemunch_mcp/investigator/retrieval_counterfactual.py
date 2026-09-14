@@ -33,15 +33,15 @@ FIRST gate that excludes a candidate is the only one worth reporting -- the
 others are downstream of a decision already made:
 
   1. the action is not in the live catalog at all       -> ``catalog_absent``
-  2. the query reduces to nothing scorable              -> ``empty_query``
-  3. a curated rule proposed it                         -> returned
-  4. a curated rule proposed something ELSE, and rules
+  2. a curated rule proposed it                         -> returned
+  3. a curated rule proposed something ELSE, and rules
      short-circuit the lexical fallback entirely        -> ``rule_preempted``
+  4. the query reduces to nothing scorable              -> ``empty_query``
   5. no query token appears in its name or description  -> ``no_lexical_overlap``
   6. it scored, but below the cutoff                    -> ``ranked_below_cutoff``
   7. otherwise                                          -> returned
 
-⚠⚠ **Gate 4 is the one that did not exist before this module.** ``route`` runs
+⚠⚠ **Gate 3 is the one that did not exist before this module.** ``route`` runs
 the fallback ONLY when ``classify_intent`` returns nothing. So a query that
 trips any rule never scores the rest of the catalog, and an action that would
 have ranked first lexically is not "ranked below cutoff" -- it was never
@@ -67,8 +67,8 @@ RANKED_BELOW_CUTOFF = "ranked_below_cutoff"
 #: reporting consequences, not causes.
 GATES: tuple[str, ...] = (
     CATALOG_ABSENT,
-    EMPTY_QUERY,
     RULE_PREEMPTED,
+    EMPTY_QUERY,
     NO_LEXICAL_OVERLAP,
     RANKED_BELOW_CUTOFF,
 )

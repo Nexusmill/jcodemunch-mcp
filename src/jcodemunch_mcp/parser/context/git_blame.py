@@ -142,7 +142,10 @@ class GitBlameProvider(ContextProvider):
             line = line.rstrip()
             if line.startswith("COMMIT "):
                 rest = line[7:]
-                parts = rest.split("|", 1)
+                # rsplit, not split: %aI (ISO-8601) never contains '|', but an
+                # author's display name (contributor-controlled) can, so the
+                # LAST '|' is always the true name/date boundary.
+                parts = rest.rsplit("|", 1)
                 current_author = parts[0].strip()
                 current_date = parts[1][:10] if len(parts) > 1 else ""
             elif line and current_author:

@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import importlib.util
 import os
-import shutil
 import subprocess
 import sys
 
@@ -90,14 +89,13 @@ def watch_extra_install_command() -> str:
 def _refresh_hooks(*, yes: bool = True) -> int:
     """Refresh hook templates/config via ``init --hooks`` (no pip required).
 
-    Prefers the freshly-installed binary if it's on PATH, otherwise falls
-    back to the in-process module entry so a venv shim isn't bypassed.
+    Runs the module of the interpreter that is running THIS upgrade: a
+    PATH-resolved ``jcodemunch-mcp`` can belong to a different install
+    (a global pipx shim beside a project venv), which would refresh the
+    other install's hooks - the same reason cli/hooks.py spawns
+    ``sys.executable -m jcodemunch_mcp``.
     """
-    exe = shutil.which("jcodemunch-mcp")
-    if exe:
-        init_cmd = [exe, "init", "--hooks"]
-    else:
-        init_cmd = [sys.executable, "-m", "jcodemunch_mcp", "init", "--hooks"]
+    init_cmd = [sys.executable, "-m", "jcodemunch_mcp", "init", "--hooks"]
     if yes:
         init_cmd.append("--yes")
 

@@ -148,7 +148,9 @@ def _package_json_entries(index, store, owner: str, repo_name: str) -> set[str]:
 
         pkg_dir = f.replace("\\", "/").rsplit("/", 1)[0] if "/" in f else ""
         for cand in candidates:
-            cand = cand.lstrip("./").replace("\\", "/")
+            cand = cand.replace("\\", "/")
+            while cand.startswith("./"):  # a literal prefix; lstrip("./") ate `.github/x`'s dot
+                cand = cand[2:]
             joined = f"{pkg_dir}/{cand}" if pkg_dir else cand
             joined = joined.lstrip("/")
             if joined in source_files:

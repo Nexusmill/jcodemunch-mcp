@@ -218,8 +218,24 @@ def install_claude_skill(
     Returns a status message.
     """
     path = _skill_path(scope)
+    content = _build_skill_content()
     if _has_skill(path):
-        return f"  skill already present at {path}"
+        # "Already present" used to end here whatever the file said, so a
+        # skill written by an older package (or under another tool tier)
+        # never caught up with the current tool list. Same bytes: nothing
+        # to do; different bytes: it is ours, refresh it.
+        try:
+            current = path.read_text(encoding="utf-8")
+        except OSError:
+            current = None
+        if current == content:
+            return f"  skill already present and up to date at {path}"
+        if dry_run:
+            return f"  would refresh {path}"
+        if backup:
+            shutil.copy2(path, path.with_suffix(".md.bak"))
+        path.write_text(content, encoding="utf-8")
+        return f"  refreshed {path}"
     if dry_run:
         return f"  would write {path}"
 
@@ -227,7 +243,6 @@ def install_claude_skill(
     if backup and path.exists():
         shutil.copy2(path, path.with_suffix(".md.bak"))
 
-    content = _build_skill_content()
     path.write_text(content, encoding="utf-8")
     return f"  wrote {path}"
 

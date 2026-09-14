@@ -178,6 +178,8 @@ def lifetime_meter(root: Optional[Path] = None) -> Optional[dict]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    if not isinstance(data, dict):
+        return None  # valid JSON that is not the meter's shape reads as absent, like the cases above
     total = data.get("total_tokens_saved")
     if not isinstance(total, (int, float)) or total <= 0:
         return None
