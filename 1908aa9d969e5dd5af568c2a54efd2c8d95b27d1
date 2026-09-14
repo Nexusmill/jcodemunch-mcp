@@ -1,0 +1,40 @@
+{
+ "type": "CLEAR",
+ "commit": "1908aa9d969e5dd5af568c2a54efd2c8d95b27d1",
+ "when": "20260913-220010",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "7f4e304ab07758673e9c63f0f44a66e618fd05c1862ac8061fa66e1f37b90ce3",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-214949",
+   "artifact": ".adversary\\reviews\\gate_20260913-214949.md"
+  },
+  "src/jcodemunch_mcp/org/license.py": {
+   "sha": "bd5b573736799dbd0dbf3b4dd0d17442f49684be13dd61e8c6e25accf93bed23",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-214949",
+   "artifact": ".adversary\\reviews\\gate_20260913-214949.md"
+  },
+  "src/jcodemunch_mcp/parser/hierarchy.py": {
+   "sha": "a5af112129752b46f5cd75cbcbfe037ebc175e69b75709164cabf51964a91ef9",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-214949",
+   "artifact": ".adversary\\reviews\\gate_20260913-214949.md"
+  },
+  "src/jcodemunch_mcp/progress.py": {
+   "sha": "3239e3689d6c06fc8c8e769be8a5cd89f187cd7ebb7cea61461639e962dd0507",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-214949",
+   "artifact": ".adversary\\reviews\\gate_20260913-214949.md"
+  },
+  "tests/test_tail_batch1_reaudit.py": {
+   "sha": "f391e108241fc9b88cd556241ebd34aae583ccfe034d7d13f83a3e8eab6ba6e7",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-214949",
+   "artifact": ".adversary\\reviews\\gate_20260913-214949.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-214949.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 30634, 'completion_tokens': 15350, 'total_tokens': 45984, 'cost': 0.0122701, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0122701, 'upstream_inference_prompt_cost': 0.0045951, 'upstream_inference_completions_cost': 0.007675}, 'completion_tokens_details': {'reasoning_tokens': 14358, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/org/license.py', 'src/jcodemunch_mcp/parser/hierarchy.py', 'src/jcodemunch_mcp/progress.py', 'tests/test_tail_batch1_reaudit.py']\n\n## Adversarial review \u2014 tail batch 1 (progress.py, org/license.py, parser/hierarchy.py)\n\nI traced every changed path against the staged bytes, hunting for introduced defects. Findings from the hunt, all resolved:\n\n**progress.py `_heartbeat_interval`** \u2014 Verified the author's RED claim against the old bytes: with `interval=nan`, `HeartbeatReporter.update`'s guard `if self._interval <= 0: return` is False for nan, and `now - self._last_emit < self._interval` is False for nan \u2192 emit on every call (the flood). With `inf`, the `<` is always True \u2192 permanent silence. The fix (`math.isfinite` after parse, before return) catches `nan`/`inf`/`-inf`/`Infinity`/`-nan`; `ValueError` path unchanged; `<= 0` deliberately untouched and consistent with `enabled = interval > 0` plus `update`'s `<= 0` guard (negative = off, pre-existing, documented). Finite-value behavior byte-identical. No other consumer of `_heartbeat_interval` exists. No defect.\n\n**org/license.py** \u2014 Verified all three `.lower()` sites. `_parse` now drops non-string tier/error; `_key_status` and `check_gate` are isinstance-guarded, and for string inputs the new expressions are exactly equivalent to the old `(x or \"\").lower()`. I checked the stale-cache claim: the old `_parse` really did cache `tier: 5` from `{\"valid\": true, \"tier\": 5}` (old `_is_validated` caches `answer.get(\"tier\")` verbatim), and the fresh-cache path returns it unmodified \u2014 so the consumer-side guard is genuinely needed, not redundant. Downstream consumers are safe with non-string values: `format_license_status` uses f-strings only; `base_reason = res.get(\"error\") or ...` can only be a string (every `_is_validated` error path is a literal or the post-fix string-or-`\"invalid license key\"`). Money-safety: a non-string tier now lands in `insufficient_tier` \u2192 grace/blocked, i.e. fail-closed \u2014 the pre-fix behavior was an AttributeError crash, so this is strictly safer. Gate return shape unchanged; no caller contract broken.\n\n**parser/hierarchy.py** \u2014 Proved the output is a forest: attachments mirror raw `.parent` links, and if a cycle S\u2081\u2192S\u2082\u2192\u2026\u2192S\u2096\u2192S\u2081 existed in the output, the last link's `_closes_a_cycle` walk from S\u2081 would revisit S\u2081 and reject it \u2014 contradiction. Every symbol appears exactly once (if/else is exclusive), and the attachment set is a subset of the old one, so acyclic input is byte-identical (pinned by the control test) and depth never grows. The one behavior choice worth flagging \u2014 a node hanging off a cycle (X\u2192A, A\u2194B) becomes a *root* rather than nesting under the now-root A \u2014 is documented in the `_closes_a_cycle` docstring, and the old code emitted *nothing* for such inputs, so nothing regresses. O(depth) walk per symbol is O(n\u00b2) worst case, negligible for per-file outlines. `Optional` import is correct (and local annotations aren't evaluated anyway).\n\n**Tests** \u2014 Traced each RED claim to the old bytes: two-node cycle and self-parent yielded `roots == []` under the old condition; non-string tier hit `(5).lower()` in old `check_gate`; numeric error hit `(404 or \"\").lower()` in old `_key_status` (called after the tier line, so the tier=None fixture isolates it correctly). The corrected grace-mode assertion matches the gate's documented semantics (`res[\"valid\"]` False \u2192 not `insufficient_tier` \u2192 grace on first call, `shown_tier=None`). Controls pin 2.5/0/banana/unset, string-tier licensing, and the exact class+method flattening.\n\n**Manifest** \u2014 Counted the staged blob: 63 prior entries + 3 new = 66, matching the author's claim. All three new rows use absolute keys with `rel` + `modes` table (canonical shape), none of the three files had a prior row (no duplicates), no files wrapper, no relative keys. The three `output` paths match the three added `.colibri_reviews/*.md` files in `git diff --cached --name-status`, and the output filename hashes match the first 8 chars of each row's `sha`. JSON brace structure in the diff closes correctly.\n\nNo real defect introduced or enabled.\n\nVERDICT: CLEAR"
+ }
+}
