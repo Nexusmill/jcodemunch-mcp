@@ -15,6 +15,7 @@ README's background-behaviour section.
 from __future__ import annotations
 
 import datetime
+import math
 import os
 import sqlite3
 from pathlib import Path
@@ -45,6 +46,31 @@ def _connect(storage_path: Optional[str] = None) -> sqlite3.Connection:
     return conn
 
 
+def validate_seat_report(tokens_saved, usd, calls, date: Optional[str]) -> str:
+    """Refuse a report that would poison the aggregate; return the date to store.
+
+    Every seat's numbers are summed into one org total, so a single report
+    carrying ``inf``/``nan`` (Python's ``json`` accepts those literals) or a
+    negative count corrupts every other seat's row on the dashboard for
+    good. Bools are not counts. ``date`` is a calendar day or empty
+    (= today). Raises ValueError; the HTTP route maps that to 400.
+    """
+    for label, value in (("tokens_saved", tokens_saved), ("usd", usd), ("calls", calls)):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{label} must be a number")
+        if not math.isfinite(value) or value < 0:
+            raise ValueError(f"{label} must be finite and non-negative")
+    if date:
+        try:
+            parsed = datetime.date.fromisoformat(str(date))
+        except (TypeError, ValueError):
+            raise ValueError("date must be a calendar day as YYYY-MM-DD") from None
+        if parsed.isoformat() != str(date):
+            raise ValueError("date must be a calendar day as YYYY-MM-DD")
+        return str(date)
+    return datetime.date.today().isoformat()
+
+
 def record_seat_report(
     org_id: str,
     seat_id: str,
@@ -58,7 +84,7 @@ def record_seat_report(
     """Upsert one seat's savings for a day (latest report for that day wins)."""
     if not org_id or not seat_id:
         raise ValueError("org_id and seat_id are required")
-    date = date or datetime.date.today().isoformat()
+    date = validate_seat_report(tokens_saved, usd, calls, date)
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     conn = _connect(storage_path)
     try:

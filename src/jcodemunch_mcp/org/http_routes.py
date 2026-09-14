@@ -64,11 +64,17 @@ async def handle_org_report(request: "Request") -> "JSONResponse":
     seat_id = str(payload.get("seat_id", "")).strip()
     if not org_id or not seat_id:
         return _json({"error": "org_id and seat_id are required"}, status=400)
+    # int()/float() would happily take a JSON bool (True -> 1) and the
+    # Infinity/NaN literals Python's json accepts; the store's
+    # validate_seat_report refuses those and negatives for every writer,
+    # and its ValueError lands as the 400 below.
+    if any(isinstance(payload.get(k), bool) for k in ("tokens_saved", "usd", "calls")):
+        return _json({"error": "tokens_saved/usd/calls must be numeric"}, status=400)
     try:
         tokens = int(payload.get("tokens_saved", 0))
         usd = float(payload.get("usd", 0.0))
         calls = int(payload.get("calls", 0))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return _json({"error": "tokens_saved/usd/calls must be numeric"}, status=400)
     date = payload.get("date") or None
 
