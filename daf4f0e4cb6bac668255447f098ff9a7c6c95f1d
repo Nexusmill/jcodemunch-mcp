@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "daf4f0e4cb6bac668255447f098ff9a7c6c95f1d",
+ "when": "20260913-181012",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "17c1d8a7a375da55a6ce8aedcdf0063e0e87e1910b7046557fa6393f6f863013",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-180107",
+   "artifact": ".adversary\\reviews\\gate_20260913-180107.md"
+  },
+  "src/jcodemunch_mcp/counter.py": {
+   "sha": "b330ed69c60726e9228c5aac4858a0a6a7426c35d2a2445f1859904ff2cf11a4",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-180107",
+   "artifact": ".adversary\\reviews\\gate_20260913-180107.md"
+  },
+  "tests/test_counter_reaudit.py": {
+   "sha": "190198b91c4b9cefeb5a7c32a0d827bcdf1b8226ec84a3d1132599c1be86ec97",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-180107",
+   "artifact": ".adversary\\reviews\\gate_20260913-180107.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-180107.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 22984, 'completion_tokens': 11819, 'total_tokens': 34803, 'cost': 0.0070084679, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0070084679, 'upstream_inference_prompt_cost': 0.0025822524, 'upstream_inference_completions_cost': 0.0044262155}, 'completion_tokens_details': {'reasoning_tokens': 10979, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/counter.py', 'tests/test_counter_reaudit.py']\n\nVerification work, since this change's whole value hinges on regex semantics:\n\n**Tripwire rewrite (`_FORBIDDEN_VERB_RE`).** I traced the new pattern's backtracking behavior: at each boundary position, Python `re` tries every top-level alternative and, within each, every inflection, so alternation order (`ute` before `utes`, bare verb before nothing) cannot cause a missed match \u2014 a failed trailing boundary backtracks into the optional group and the next alternative. Confirmed the audit's three bypasses now match (`exec`+`ute`+`_`, `eval`+`uate`+`_`, `delete_file`+`s`+`_`), plus `write_files`, `executor_status`, `shells_list`, `patched_view`. Confirmed the match set is a strict superset of the old one (every old alternative appears as the bare form), so nothing previously blocked is now allowed \u2014 no regression path. Confirmed the author's rebuttal of the audit's own suggested fix: dropping the trailing boundary would indeed block `mvp_tool` (`^mv`), `patchwork` (`^patch`), `evaluation_report` (`^eval`), `shellfish_index` (`^shell`), so keeping the boundary is the correct call. Checked false positives against every name visible in the provided bytes (all `STATE_CHANGING_ACTIONS`, all `EXAMPLES` keys, all `_INTENT_RULES` actions, `_QUERY_ARG` keys): none trips; `check_edit_safe`/`check_delete_safe` survive because `edit_file`/`delete_file` require the literal `file` segment; `format_result`/`perform_*` survive because `rm` needs a `[._-]`-preceded segment. No catastrophic-backtracking shape (single optional groups, no nested quantifiers). No live caller can newly fail \u2014 `order` only gets stricter, and no live name trips.\n\n**Residual gaps, none blocking:** the boundary-anchored + explicit-inflection design still passes camelCase glue (`executePythonCode`), unlisted derivatives (`rmdir`, `execution_plan` \u2014 explicitly acknowledged by the author, `executors_list`, `spawner`). The old rule passed all of these too, the tripwire is forward-looking for tools jcm doesn't ship, and the change only widens coverage \u2014 nothing introduced or worsened.\n\n**`catalog_entry` copy.** `dict(ex)` matches the established `example_for` idiom exactly (\"as example_for does\" is accurate). Residual nested aliasing (`finalize_handoff`'s `sections` list) exists identically in `example_for`, predates the change, and has no known mutator \u2014 not a defect introduced here. No caller can depend on identity of the old aliased dict (the CI validates example keys against live schemas, content-wise).\n\n**Tests.** The blocked-list parametrization correctly isolates the tripwire: `order_gate(name, {name}, allow_state_change=True)` passes the front-door and unknown-action checks and skips the state-change opt-in, so only the tripwire can refuse \u2014 the rebuttal's TDD claim is structurally sound. The controls in the allowed list all verify as non-matches under the new pattern. The `EXAMPLES` probe restores the global in `finally`. The live-catalog sweep's `len(names) > 50` precondition makes a silently-under-swept run fail loudly rather than pass falsely; the end-of-test `_RAW_CATALOG = None` reset and `monkeypatch` env restoration keep it from polluting the session on GREEN.\n\n**Manifest.** One new row, absolute key, `rel`, `modes` table, full sha256, output path matching the staged `src__jcodemunch_mcp__counter.py__bug__32d5a073.md`; no duplicate entry for the file, no files wrapper, no relative keys, JSON brace nesting in the tail is valid. Canonical shape per doctrine; no findings.\n\nVERDICT: CLEAR"
+ }
+}
