@@ -150,6 +150,11 @@ def _check_single(
 
     if search_content:
         result["content_references"] = content_references
+        if unspanned_files:
+            # The degrade above is deliberate; leaving it silent was not. A
+            # caller reading is_referenced: False must be able to see that
+            # these files were never opened.
+            result["unscanned_files"] = sorted(unspanned_files)
 
     return result
 

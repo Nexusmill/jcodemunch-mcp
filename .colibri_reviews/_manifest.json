@@ -970,5 +970,65 @@
     "cost": 0.0
    }
   }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\tools\\get_changed_symbols.py": {
+  "rel": "src\\jcodemunch_mcp\\tools\\get_changed_symbols.py",
+  "modes": {
+   "bug": {
+    "sha": "fa98ac8600efb26a11bf375dc61e9f2f09f914f0b0f8a23a25cf6698469813f9",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__tools__get_changed_symbols.py__bug__fa98ac86.md",
+    "reviewed_at": "2026-09-13 23:59",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summaries, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\tools\\refresh.py": {
+  "rel": "src\\jcodemunch_mcp\\tools\\refresh.py",
+  "modes": {
+   "bug": {
+    "sha": "62c71b5bdd9944ffab14774aaeaf3ed26f9cb4e71afbf08135fdf368f57ebccd",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__tools__refresh.py__bug__62c71b5b.md",
+    "reviewed_at": "2026-09-13 23:59",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summaries, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\tools\\check_references.py": {
+  "rel": "src\\jcodemunch_mcp\\tools\\check_references.py",
+  "modes": {
+   "bug": {
+    "sha": "11ef69945642f6d66a0e5aaaf378195a7dced51a83f3ffb587806c3d5da75ee7",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__tools__check_references.py__bug__11ef6994.md",
+    "reviewed_at": "2026-09-13 23:59",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summaries, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\tools\\invalidate_cache.py": {
+  "rel": "src\\jcodemunch_mcp\\tools\\invalidate_cache.py",
+  "modes": {
+   "bug": {
+    "sha": "8baeb0eb12bbe31f0ec2fd3fbede22cf0709df98032e05342575abbc26b26798",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__tools__invalidate_cache.py__bug__8baeb0eb.md",
+    "reviewed_at": "2026-09-13 23:59",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summaries, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\tools\\check_rename_safe.py": {
+  "rel": "src\\jcodemunch_mcp\\tools\\check_rename_safe.py",
+  "modes": {
+   "bug": {
+    "sha": "68e21c1b89f437ea264d92feb7c130685e2e95043e411dd27390d0abee6d4e8a",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__tools__check_rename_safe.py__bug__68e21c1b.md",
+    "reviewed_at": "2026-09-13 23:59",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summaries, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
  }
 }

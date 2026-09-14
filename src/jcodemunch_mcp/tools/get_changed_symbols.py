@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -49,8 +50,24 @@ def _get_file_content_at(sha: str, file_path: str, cwd: str) -> Optional[str]:
     return out
 
 
+# The extractor numbers same-named siblings `<id>~1`, `<id>~2`, ...; a unique
+# symbol carries no ordinal.
+_ORDINAL_RE = re.compile(r"~(\d+)$")
+
+
+def _ordinal(key: str) -> int:
+    m = _ORDINAL_RE.search(key)
+    return int(m.group(1)) if m else 0
+
+
 def _parse_symbols_from_content(content: str, rel_path: str, repo: str | None = None) -> dict[str, dict]:
-    """Parse content → dict keyed by symbol qualified_name#kind → symbol dict."""
+    """Parse content → dict keyed by the parser's symbol id → symbol dict.
+
+    The id (``file::qualified_name#kind``, ``~N`` for the N-th same-named
+    sibling) is the key rather than a bare ``qualified_name#kind``: a
+    constant assigned twice or an overloaded method used to collapse into
+    one last-wins row, so a change to the first sibling was invisible.
+    """
     language = get_language_for_path(rel_path)
     if not language:
         return {}
@@ -63,7 +80,7 @@ def _parse_symbols_from_content(content: str, rel_path: str, repo: str | None = 
     lines = content.splitlines(keepends=True)
     result: dict[str, dict] = {}
     for sym in symbols:
-        key = f"{sym.qualified_name}#{sym.kind}"
+        key = sym.id
         # Prefer the content_hash set by parse_file (computed from actual source bytes).
         # Fall back to hashing the extracted line range when content_hash is empty.
         ch = sym.content_hash
@@ -243,44 +260,61 @@ def get_changed_symbols(
         if after_content is not None:
             after_syms = _parse_symbols_from_content(after_content, file_path, repo=cwd)
 
-        before_keys = set(before_syms)
-        after_keys = set(after_syms)
-
-        for key in after_keys - before_keys:
-            entry = dict(after_syms[key])
-            entry["change_type"] = "added"
+        def _blast(entry: dict) -> dict:
             if include_blast_radius and rev_adj is not None:
                 flat, _ = _bfs_importers(file_path, rev_adj, max_blast_depth)
                 entry["blast_radius"] = flat
-            added_symbols.append(entry)
+            return entry
 
-        for key in before_keys - after_keys:
-            entry = dict(before_syms[key])
-            entry["change_type"] = "removed"
-            if include_blast_radius and rev_adj is not None:
-                flat, _ = _bfs_importers(file_path, rev_adj, max_blast_depth)
-                entry["blast_radius"] = flat
-            removed_symbols.append(entry)
+        # Same-named siblings (a constant assigned twice, an overload) carry
+        # positional ordinals in their ids - `~1`, `~2`, none when unique - so
+        # deleting, inserting or editing one re-numbers the rest. Diffing key
+        # by key would report a renumbering as removed + added (or, for an
+        # interior shift, as a chain of spurious "modified"). So the diff is
+        # aligned per GROUP: the id without its ordinal, qualified name and
+        # kind included, which is what keeps a byte-identical body that moved
+        # into another parent (A.f -> B.f) a removal plus an addition.
+        groups: dict[str, tuple[list[str], list[str]]] = {}
+        for key in before_syms:
+            groups.setdefault(_ORDINAL_RE.sub("", key), ([], []))[0].append(key)
+        for key in after_syms:
+            groups.setdefault(_ORDINAL_RE.sub("", key), ([], []))[1].append(key)
 
-        for key in before_keys & after_keys:
-            b = before_syms[key]
-            a = after_syms[key]
-            # Detect rename: same body hash but different name
-            if b["name"] != a["name"] and b["content_hash"] == a["content_hash"] and b["content_hash"]:
-                entry = dict(a)
-                entry["change_type"] = "renamed"
-                entry["previous_name"] = b["name"]
-                if include_blast_radius and rev_adj is not None:
-                    flat, _ = _bfs_importers(file_path, rev_adj, max_blast_depth)
-                    entry["blast_radius"] = flat
-                changed_symbols.append(entry)
-            elif b["content_hash"] != a["content_hash"] and (b["content_hash"] or a["content_hash"]):
-                entry = dict(a)
-                entry["change_type"] = "modified"
-                if include_blast_radius and rev_adj is not None:
-                    flat, _ = _bfs_importers(file_path, rev_adj, max_blast_depth)
-                    entry["blast_radius"] = flat
-                changed_symbols.append(entry)
+        for base, (bkeys, akeys) in groups.items():
+            bkeys.sort(key=_ordinal)
+            akeys.sort(key=_ordinal)
+            # 1. byte-identical bodies are the same symbol, whatever its number
+            unmatched_after = list(akeys)
+            leftover_before: list[str] = []
+            for bk in bkeys:
+                bh = before_syms[bk]["content_hash"]
+                twin = next((ak for ak in unmatched_after if bh and after_syms[ak]["content_hash"] == bh), None)
+                if twin is None:
+                    leftover_before.append(bk)
+                else:
+                    unmatched_after.remove(twin)
+            # 2. as many edited as remain on both sides pair off positionally as
+            #    modified (the unique-symbol case is exactly one and one) ...
+            pairs = min(len(leftover_before), len(unmatched_after))
+            for bk, ak in zip(leftover_before[:pairs], unmatched_after[:pairs]):
+                b, a = before_syms[bk], after_syms[ak]
+                if b["content_hash"] != a["content_hash"] and (b["content_hash"] or a["content_hash"]):
+                    entry = _blast(dict(a))
+                    entry["change_type"] = "modified"
+                    changed_symbols.append(entry)
+            # 3. ... and the surplus on either side is what really went or came.
+            for bk in leftover_before[pairs:]:
+                entry = _blast(dict(before_syms[bk]))
+                entry["change_type"] = "removed"
+                removed_symbols.append(entry)
+            for ak in unmatched_after[pairs:]:
+                entry = _blast(dict(after_syms[ak]))
+                entry["change_type"] = "added"
+                added_symbols.append(entry)
+        # A rename is reported as removed + added, not detected: the group key
+        # embeds the name (a renamed symbol is never in the same group) and
+        # content_hash covers the signature (a renamed body never hashes the
+        # same), so the former "same hash, different name" branch could not fire.
 
     def _sort_key(e: dict) -> tuple:
         return (e.get("file", ""), e.get("name", ""))
@@ -310,7 +344,7 @@ def get_changed_symbols(
             "timing_ms": round(elapsed, 1),
             "tip": (
                 "changed_symbols = body modified; added_symbols = new; "
-                "removed_symbols = deleted; renamed = same body, different name. "
+                "removed_symbols = deleted; a rename shows as removed + added. "
                 "Set include_blast_radius=true to see downstream impact."
             ),
         }
