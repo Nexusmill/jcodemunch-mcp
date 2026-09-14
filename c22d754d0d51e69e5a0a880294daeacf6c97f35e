@@ -1,0 +1,58 @@
+{
+ "type": "CLEAR",
+ "commit": "c22d754d0d51e69e5a0a880294daeacf6c97f35e",
+ "when": "20260913-223321",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "4ac2735bd40de3b51fc63f369ed698f39abb5f720c9f3507fe6e652b7dac97a9",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-222051",
+   "artifact": ".adversary\\reviews\\gate_20260913-222051.md"
+  },
+  "src/jcodemunch_mcp/evidence/receipts.py": {
+   "sha": "248e114cf61bd3cba0dc79e997d4784a148c02b9fee2f8076e4ea8323529c5a9",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-222051",
+   "artifact": ".adversary\\reviews\\gate_20260913-222051.md"
+  },
+  "src/jcodemunch_mcp/tools/_utils.py": {
+   "sha": "4f87c957aa6077b01dda81698bd26b6abed932d6ac2f0b2858292f18a7169acc",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-222051",
+   "artifact": ".adversary\\reviews\\gate_20260913-222051.md"
+  },
+  "src/jcodemunch_mcp/tools/assemble_task_context.py": {
+   "sha": "fbb9183f9dc1d286b94270b2c78bdf7937cf6e4773ec002f07a2edb4f95268ea",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-222051",
+   "artifact": ".adversary\\reviews\\gate_20260913-222051.md"
+  },
+  "src/jcodemunch_mcp/tools/find_unused_paths.py": {
+   "sha": "ed7ebb9ed44e5e484a6823efe35830e0d1aef8aeb79be795d3bdc16f8101a631",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-222051",
+   "artifact": ".adversary\\reviews\\gate_20260913-222051.md"
+  },
+  "src/jcodemunch_mcp/tools/get_ranked_context.py": {
+   "sha": "1bb995a50e1bef57f26a2f40d44d7dbe579c87bf21228dfe3948b8057b801b64",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-222051",
+   "artifact": ".adversary\\reviews\\gate_20260913-222051.md"
+  },
+  "src/jcodemunch_mcp/tools/get_symbol.py": {
+   "sha": "9e4569331bad01496ac646063eb6ad04ff62e4a771cb3f9ff381c210a3eed196",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-222051",
+   "artifact": ".adversary\\reviews\\gate_20260913-222051.md"
+  },
+  "tests/test_tail_batch3_reaudit.py": {
+   "sha": "fe76f5cf963d11c5910cd0654c543def9d0a98f2636a0a35de0a59b88a6848a3",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-222051",
+   "artifact": ".adversary\\reviews\\gate_20260913-222051.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-222051.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 64636, 'completion_tokens': 19038, 'total_tokens': 83674, 'cost': 0.0192144, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0192144, 'upstream_inference_prompt_cost': 0.0096954, 'upstream_inference_completions_cost': 0.009519}, 'completion_tokens_details': {'reasoning_tokens': 18125, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/evidence/receipts.py', 'src/jcodemunch_mcp/tools/_utils.py', 'src/jcodemunch_mcp/tools/assemble_task_context.py', 'src/jcodemunch_mcp/tools/find_unused_paths.py', 'src/jcodemunch_mcp/tools/get_ranked_context.py', 'src/jcodemunch_mcp/tools/get_symbol.py', 'tests/test_tail_batch3_reaudit.py']\n\nHunt complete. I verified each of the four fixes against the provided bytes, the shared helper, the manifest doctrine, and the new tests.\n\n**1. `evidence/receipts.py` \u2014 stored-envelope normalization.** Checked the load-bearing invariant: the id/payload are computed by `_canonical(..., default=str)` over the RAW envelope, and the stored form is `json.loads(json.dumps(envelope, default=str))`. For every `default=str`-rendered value (Path, datetime, set), re-canonicalizing the stored form reproduces the identical string (json renders `str(v)` and the stored string identically), so a re-record of a `lookup`-returned envelope still hits the idempotent path and never spuriously trips the collision branch. The collision check itself still compares raw-derived payloads \u2014 unchanged. `lookup`'s plain `json.dumps` and `envelope_json` now operate on an all-native dict by construction. The new fail-closed `return None` only fires where `_canonical` would already have raised (and it fires *after* `payload` succeeds, so it can only widen robustness, not break a previously-storable envelope). Absence-link and eviction logic untouched. Session-scoped store, so no migration concern.\n\n**2. `_utils.file_bytes_for_savings`.** Distinct-file set, `file_sizes` when nonzero, per-file symbol `byte_length` sum otherwise; empty/blank names filtered. The `assemble_task_context` re-point is semantically identical to the removed inline block (same fallback predicate, same per-file `or`), and the generator arguments at both `get_ranked_context` sites match their tuple arities (`_, _, _, sym` / `_, sym, _, _`). The dedup changes `tokens_saved` on file_sizes-bearing views (previously a file with N packed symbols was counted N times) \u2014 that is the honest baseline the docstring claims, in the intended direction, not a regression.\n\n**3. `find_unused_paths`.** The loop now counts `total_candidates` across the full scan while `results` caps at `max_results` with no `break`; returned page and order are byte-identical to before for the first `max_results` rows. `truncated = total_candidates > max_results` is correct including the clamped-`max_results` edge (0\u21921) and the exactly-full-page case. `total_unused`'s contract in the module docstring never promised `len(results)`; the early no-runtime-data return is untouched.\n\n**4. `get_symbol.py` validation.** `verify_against not in (\"cache\", \"git_sha\")` rejects exactly the values the old `== \"git_sha\"` comparisons silently mis-dispatched on; the default and the only two previously-honored values pass. Placement before `resolve_repo` only reorders which error an invalid-input call gets. No valid call path is newly rejected (omitted arg \u2192 signature default `\"cache\"`).\n\n**Manifest.** The four added rows are absolute-keyed with `rel` and a `modes` table \u2014 canonical shape. None of the four files had a prior entry in the staged manifest (checked: `evidence/producers.py`, `scip.py`, `scip_ingest.py` exist; `receipts.py` did not), so no duplicate-row fragmentation; no wrapper, no relative keys. The four `output` .md files are staged per `git diff --cached --name-status`.\n\n**Tests.** Each test's assertions follow from the fixed code (counter-past-cap ordering by file asc puts `a_mod.py` before `tests/`; `_FILE_GROUP_CAP=3` over 12 same-file widgets gives `items_considered > items_included`; the `_Idx` unit pins dedup+fallback arithmetic at 1000+500; the Path/set envelope round-trips through `lookup` and `envelope_json`). Test store cleanup pops what it touches.\n\nResidual nits \u2014 validation sits after FQN resolution (wasted work on an invalid-enum FQN call), `default=str` collapses a set and its string rendering to the same payload (pre-existing `_canonical` property), and the non-fusion baseline still counts considered-but-unpacked files (scope unchanged from the old code) \u2014 all pre-existing or deliberate, none introduced or worsened.\n\nVERDICT: CLEAR"
+ }
+}
