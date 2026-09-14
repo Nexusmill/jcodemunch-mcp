@@ -76,6 +76,30 @@ class EmbeddingStore:
             logger.debug("EmbeddingStore.get_dimension failed", exc_info=True)
             return None
 
+    def peek_dimension(self) -> Optional[int]:
+        """``get_dimension`` without touching the file.
+
+        ``get_dimension`` opens a writable connection that runs the schema
+        script, so a caller on a READ path (the embedding matrix, built inside
+        a search) would move the database's mtime - a read that wrote, the
+        v1.108.185 class. This uses the same sidecar-aware read-only connection
+        as ``iter_raw``. None when the file, the table or the key is absent.
+        """
+        try:
+            conn = _generation.connect_readonly(self._db_path)
+        except Exception:
+            return None
+        try:
+            row = conn.execute(
+                "SELECT value FROM meta WHERE key = ?", (_EMBED_DIM_KEY,)
+            ).fetchone()
+            return int(row[0]) if row and row[0] is not None else None
+        except Exception:
+            logger.debug("EmbeddingStore.peek_dimension failed", exc_info=True)
+            return None
+        finally:
+            conn.close()
+
     def set_dimension(self, dim: int, model: str = "") -> None:
         """Persist embedding dimension (and optionally model name) to meta."""
         conn = self._connect()

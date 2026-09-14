@@ -183,13 +183,23 @@ class _Entry:
         self.matrix = matrix
 
 
-def _build(raw_rows) -> Optional[EmbeddingMatrix]:
-    """Decode + normalise raw ``(symbol_id, float32 blob)`` rows."""
+def _build(raw_rows, dim: Optional[int] = None) -> Optional[EmbeddingMatrix]:
+    """Decode + normalise raw ``(symbol_id, float32 blob)`` rows.
+
+    ``dim`` is the store's persisted ``embed_dimension`` - the width of the
+    model the repo was LAST embedded with, and the width a query vector
+    will have. Rows of any other width are a previous model's leftovers
+    and are skipped (as before). Without it the width is taken from the
+    first row, which is whatever the un-ordered SELECT happened to yield:
+    one leftover row landing first used to exclude every current row and
+    score nothing.
+    """
     if not raw_rows:
         return None
 
     itemsize = array.array("f").itemsize
-    dim = len(raw_rows[0][1]) // itemsize
+    if not (isinstance(dim, int) and dim > 0):
+        dim = len(raw_rows[0][1]) // itemsize
     if dim <= 0:
         return None
 
@@ -273,8 +283,11 @@ def get_matrix(db_path) -> Optional[EmbeddingMatrix]:
                 return entry.matrix
 
     try:
-        raw = EmbeddingStore(Path(db_path)).iter_raw()
-        matrix = _build(raw)
+        store = EmbeddingStore(Path(db_path))
+        raw = store.iter_raw()
+        # peek, not get: get_dimension() opens a writable connection and runs
+        # the schema script, which moves the file's mtime from inside a search
+        matrix = _build(raw, dim=store.peek_dimension())
     except Exception:
         logger.debug("embedding_matrix: build failed for %s", key, exc_info=True)
         return None

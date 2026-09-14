@@ -718,5 +718,17 @@
     "cost": 0.0
    }
   }
+ },
+ "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\src\\jcodemunch_mcp\\storage\\embedding_matrix.py": {
+  "rel": "src\\jcodemunch_mcp\\storage\\embedding_matrix.py",
+  "modes": {
+   "bug": {
+    "sha": "e6c5dd2aa04fa1614bc2905600179bce656a70ca009ddcb5138df599c27fc03c",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__storage__embedding_matrix.py__bug__e6c5dd2a.md",
+    "reviewed_at": "2026-09-13 22:40",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summary, artifacts reaudit/jcm/)",
+    "cost": 0.0
+   }
+  }
  }
 }
