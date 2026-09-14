@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import threading
 import time
@@ -71,10 +72,19 @@ def _heartbeat_interval() -> float:
     if raw is None or not raw.strip():
         return HEARTBEAT_INTERVAL_S
     try:
-        return float(raw)
+        value = float(raw)
     except ValueError:
         logger.debug("Bad JCODEMUNCH_HEARTBEAT_SECONDS=%r, using default", raw)
         return HEARTBEAT_INTERVAL_S
+    if not math.isfinite(value):
+        # float() happily parses "nan" and "inf": nan compares false against
+        # every elapsed time (a heartbeat on every tick - the log flood), inf
+        # never elapses (permanent silence - the very failure this exists to
+        # fix). Both are garbage, and garbage means the default. <= 0 is left
+        # alone: that is the documented explicit off switch.
+        logger.debug("Non-finite JCODEMUNCH_HEARTBEAT_SECONDS=%r, using default", raw)
+        return HEARTBEAT_INTERVAL_S
+    return value
 
 
 class ProgressReporter:

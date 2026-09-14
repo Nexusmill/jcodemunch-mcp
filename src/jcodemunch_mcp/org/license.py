@@ -130,7 +130,18 @@ def _check_server(key: str) -> Optional[dict]:
         except Exception:
             return None
         if isinstance(data, dict) and isinstance(data.get("valid"), bool):
-            return {"valid": data["valid"], "tier": data.get("tier"), "error": data.get("error")}
+            # The body is trusted over the status code, so its shape is not:
+            # a non-string tier/error is dropped rather than carried into
+            # `.lower()` / f-strings downstream (a numeric tier crashed the
+            # gate with AttributeError - and the gate must fail closed, not
+            # crash, per its own docstring).
+            tier = data.get("tier")
+            err = data.get("error")
+            return {
+                "valid": data["valid"],
+                "tier": tier if isinstance(tier, str) else None,
+                "error": err if isinstance(err, str) else None,
+            }
         return None
 
     try:
@@ -256,7 +267,8 @@ def _key_status(key: str, res: dict) -> str:
         return "valid"
     if not (key or "").strip():
         return "absent"
-    err = (res.get("error") or "").lower()
+    _raw_err = res.get("error")
+    err = _raw_err.lower() if isinstance(_raw_err, str) else ""  # same shape rule as the tier above
     if "reach" in err or "could not reach" in err or "timeout" in err:
         return "unverified_offline"
     return "rejected"
@@ -286,7 +298,10 @@ def check_gate(*, storage_path: Optional[str] = None) -> dict:
     evaluation window is real-time, not install-time."""
     key = _license_key()
     res = _is_validated(key, storage_path)
-    tier = (res.get("tier") or "").lower()
+    # Defensive at the consumer too: the cached state file predates the
+    # response-shape check above and could carry an older non-string value.
+    _raw_tier = res.get("tier")
+    tier = _raw_tier.lower() if isinstance(_raw_tier, str) else ""
     key_status = _key_status(key, res)
 
     if res["valid"] and tier in ORG_TIERS:
