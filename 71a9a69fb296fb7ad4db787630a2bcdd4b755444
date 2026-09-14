@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "71a9a69fb296fb7ad4db787630a2bcdd4b755444",
+ "when": "20260913-192407",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "ccaa2f89c048197d7a38b588e528dca502fee3725371db0ee12054f53909cb7d",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-191351",
+   "artifact": ".adversary\\reviews\\gate_20260913-191351.md"
+  },
+  "src/jcodemunch_mcp/tools/get_dead_code_v2.py": {
+   "sha": "62e4b35c2abbc6d6f2b98d982cf982f226e202d5d2a8e46d3ee4fc153f8bcc28",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-191351",
+   "artifact": ".adversary\\reviews\\gate_20260913-191351.md"
+  },
+  "tests/test_dead_code_v2_reaudit.py": {
+   "sha": "03a836a58dc4369ce99e5def72e153323b1a9927b51f7ac74a13292b7bca918a",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-191351",
+   "artifact": ".adversary\\reviews\\gate_20260913-191351.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-191351.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 30356, 'completion_tokens': 12439, 'total_tokens': 42795, 'cost': 0.0080689021, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0080689021, 'upstream_inference_prompt_cost': 0.0034104966, 'upstream_inference_completions_cost': 0.0046584055}, 'completion_tokens_details': {'reasoning_tokens': 11503, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/tools/get_dead_code_v2.py', 'tests/test_dead_code_v2_reaudit.py']\n\n## Adversarial review\n\nI verified the change's claims against the staged bytes line by line.\n\n**Fast-path restructure (Signal 2, methods):** The inserted method branch sits after the kind/file/name guards and `continue`s past the importer-scoped loop, so methods take the repo-wide `all_called_names` check and functions keep `(sym_file, *rev[...])` scoping with the `break` intact. `all_called_names` is the union of `called_names_by_file` values, so for methods it strictly dominates the old per-file check (own file \u2286 union) \u2014 no caller evidence is lost for methods, only widened. The guard `if callers_by_name:` is unchanged, so path selection is unchanged.\n\n**`_is_protocol_method`:** requires `kind == \"method\"`, so dunder-named *functions* are still measured; `len(n) > 4` correctly excludes degenerate all-underscore names while covering `__x__`..`__init__`. It is only used to make Signal 2 *abstain* (both in the 3-signal scorer and `_call_graph_only_dead_code`), which moves only in the safe direction for a deletion-feeder: a genuinely dead dunder in a reachable file now tops out at `not_barrel_exported` = 0.33, below the 0.5 default \u2014 a disclosed recall trade, not a false-dead regression.\n\n**`_call_graph_only_dead_code`:** `total_analysed += 1` still precedes the skip, output shape/signature unchanged; the change only stops protocol methods from being appended at 0.5 (previously every dunder in fallback mode was reported dead). Behavior for everything else byte-identical.\n\n**Fixture/fire-rate arithmetic (checked because the tests' validity hinges on the #408 degeneracy rule):** 16 analysed symbols; `no_callers` fires on 2/16 = 0.125, `not_barrel_exported` on 10/16 = 0.625 (incl. `make` and `run`), `unreachable_file` 2/16 = 0.125 \u2014 all inside the (0.1, 0.9) band, so all three vote and the Box-dunder assertions do not pass vacuously. The author's note about the degenerate first draft is corroborated by the fixture design (five barrel-exported, called functions). Test expectations are consistent with the new code paths on both the AST and `call_graph_only` branches (single-file fixture has empty `imports` \u2192 fallback; `_call_graph_only_dead_code` has no `_is_entry_point` skip, so `app.py` symbols are still measured, as the test relies on).\n\n**Cross-class name collision** (`A.run` spared because any `B.run` is called anywhere): real, but it is the same by-name semantics `_call_graph_only_dead_code` has always applied repo-wide, errs toward false-*live* (safe direction per this module's own doctrine), and is explicitly disclosed in the comment.\n\n**Manifest:** one new row, absolute key, `rel` field, `modes.bug` with full sha256, `output` pointing at the staged `.colibri_reviews/src__jcodemunch_mcp__tools__get_dead_code_v2.py__bug__da02bd8c.md` which is in `git status` as added; no duplicate row for the file, no wrapper, count reconciles to 52. Canonical shape.\n\n**Non-blocking observations (pre-existing / untouched, stated so they aren't rediscovered later):**\n1. The legacy 3-signal path (index without `get_callers_by_name`, pre-1.78 trees) computes `no_callers` via the text heuristic and did *not* get the protocol abstention \u2014 dunders still fire there. That branch is byte-untouched by this diff, so it is not a regression, but the docstring's past tense (\"used to fire\") overclaims by one code path.\n2. The disclosed `_sweep_module_level_callers` residual (method called only at module level from a non-importing file) is unchanged and not worsened \u2014 the sweep ran with the same scoping before this diff.\n3. `import os` in the new test file is unused (style; not a finding).\n\nNo defect introduced or enabled by this changeset was found.\n\nVERDICT: CLEAR"
+ }
+}
