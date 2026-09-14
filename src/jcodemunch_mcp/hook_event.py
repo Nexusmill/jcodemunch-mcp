@@ -38,11 +38,24 @@ def _get_worktree_base() -> str:
 
 
 def _resolve_worktree_path(cwd: str, name: str) -> str:
-    """Determine the worktree path from cwd + name, respecting config."""
+    """Determine the worktree path from cwd + name, respecting config.
+
+    ``name`` comes from the hook's stdin payload - whatever drives the
+    harness chose it - so it is confined to the worktrees root: a ``..``
+    segment that walks out, or an absolute name (which pathlib's ``/``
+    would let REPLACE the root), raises ValueError before anything is
+    created. A nested name (``team/feature``) under the root is fine; the
+    root itself is not a worktree.
+    """
     base = _get_worktree_base()
     if base:
-        return str(Path(base).expanduser().resolve() / name)
-    return str(Path(cwd) / ".claude" / "worktrees" / name)
+        root = Path(base).expanduser().resolve()
+    else:
+        root = (Path(cwd) / ".claude" / "worktrees").resolve()
+    candidate = (root / name).resolve()
+    if root not in candidate.parents:
+        raise ValueError(f"worktree name escapes the worktrees directory: {name!r}")
+    return str(candidate)
 
 
 def _resolve_main_repo(cwd: str) -> str:
@@ -132,7 +145,11 @@ def handle_hook_event(event_type: str, manifest_path: Path | None = None) -> Non
         if not name:
             name = Path(resolved).name
     elif cwd and name:
-        worktree_path = _resolve_worktree_path(cwd, name)
+        try:
+            worktree_path = _resolve_worktree_path(cwd, name)
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            sys.exit(1)
         resolved = str(Path(worktree_path).resolve())
     else:
         print("ERROR: need cwd+name or worktreePath in stdin payload", file=sys.stderr)
