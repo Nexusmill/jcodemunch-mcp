@@ -1,0 +1,52 @@
+{
+ "type": "CLEAR",
+ "commit": "17e5a4491a831b53ede4534e27c3b0fc915eed7c",
+ "when": "20260913-235355",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "6368ba7f0c9ffad28a4e0087aedab90dac254ea8b56bcbc782bd29f43fceb0e3",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-234116",
+   "artifact": ".adversary\\reviews\\gate_20260913-234116.md"
+  },
+  "src/jcodemunch_mcp/tools/check_references.py": {
+   "sha": "b4bc711273aa0f69f158b8b30e5b7359a3cb393e602d682cb16db8fb27fc8c7c",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-234116",
+   "artifact": ".adversary\\reviews\\gate_20260913-234116.md"
+  },
+  "src/jcodemunch_mcp/tools/get_changed_symbols.py": {
+   "sha": "db0b2b93ac04b3f3250f8d32968170a25b67db2ef7753c1ee8fa3eae08046877",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-234116",
+   "artifact": ".adversary\\reviews\\gate_20260913-234116.md"
+  },
+  "src/jcodemunch_mcp/tools/refresh.py": {
+   "sha": "808c904ff99808737f4207945734018f88ea4de6ff9e388b8c90e3077f9abf16",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-234116",
+   "artifact": ".adversary\\reviews\\gate_20260913-234116.md"
+  },
+  "tests/test_check_references_reaudit.py": {
+   "sha": "bd9dd3b6a447ebb445f71705f4bdbbb027d9ec44b855513d42beb032378ae5ed",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-234116",
+   "artifact": ".adversary\\reviews\\gate_20260913-234116.md"
+  },
+  "tests/test_get_changed_symbols_reaudit.py": {
+   "sha": "c8ec337765d7a357fece35f2494437c905d6717e2c742a085a251577c3a70e4d",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-234116",
+   "artifact": ".adversary\\reviews\\gate_20260913-234116.md"
+  },
+  "tests/test_refresh_reaudit.py": {
+   "sha": "b270dd495666bac95a8df84551b6cbf189924dde6aedb73364cc1041295e63ca",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-234116",
+   "artifact": ".adversary\\reviews\\gate_20260913-234116.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-234116.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 50987, 'completion_tokens': 16784, 'total_tokens': 67771, 'cost': 0.01201399745, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.01201399745, 'upstream_inference_prompt_cost': 0.00572838945, 'upstream_inference_completions_cost': 0.006285608}, 'completion_tokens_details': {'reasoning_tokens': 15933, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/tools/check_references.py', 'src/jcodemunch_mcp/tools/get_changed_symbols.py', 'src/jcodemunch_mcp/tools/refresh.py', 'tests/test_check_references_reaudit.py', 'tests/test_get_changed_symbols_reaudit.py', 'tests/test_refresh_reaudit.py']\n\n## Adversarial review \u2014 round 2 verification\n\n**Round-1 findings, re-verified against the staged bytes (all genuinely fixed):**\n\n1. *refresh lock ABA* \u2014 confirmed fixed. The lock record carries `token` (`secrets.token_hex(8)`); `_touch_lock`/`_release_lock` gate on `_lock_owned` (refresh.py), so a run whose lock was broken cannot refresh or delete its successor's lock. Pinned by `test_losing_the_lock_mid_run_stops_the_slice_without_saving_the_cursor` (foreign-token lock survives the `finally` untouched; cursor 0/slices 0 on disk). The heartbeat runs in a thread (`_Heartbeat._run` \u2192 wait \u2192 touch), so it fires *during* a batch (pinned: 0.6 s batch, 0.05 s interval \u2192 \u22655 touches). The post-loop check (`stopped_because == \"lock_lost\" or heartbeat.lost.is_set() or not _lock_owned(...)`) closes the window where the break happens during the final batch but the thread hasn't noticed yet \u2014 the direct `_lock_owned` read catches it before any `_write_state`/`_finish`. Verified the check fires *before* cursor save and `_finish`, so a completed-looking slice that lost its lock cannot stamp. Safe-direction failure throughout.\n2. *get_changed_symbols sibling collapse* \u2014 fixed by keying on `sym.id` and group alignment. I traced the unique-symbol path (group of one, no hash twin \u2192 pairs=1 \u2192 `modified` under the identical condition as before), the deletion/insertion/renumber paths, the both-edited path, and the A.f\u2192B.f path (qualified name in the group key keeps it removed+added); all match the pinned tests. Removed-hash symbols fall to leftover/pairs and still report correctly (equal empty hashes report nothing; differing empty-vs-set hash reports `modified` \u2014 same condition as the old code). Greedy-by-ordinal hash pairing only changes output in cases the old code got *wrong* (last-wins collapse).\n3. *dead rename branch* \u2014 removal is sound: the branch required key equality, i.e. identical `qualified_name#kind` with differing `name`, which the author's census shows occurs for exactly one toml shape; that case now reports `modified` (hash covers the signature), consistent with everything else. Tip text updated; no consumer-visible \"renamed\" contract remains beyond the tip, which now tells the truth.\n\n**check_references:** the `unscanned_files` key is body-level (survives `_check_batch`'s `_meta`/`repo` strip \u2014 pinned), only present when `search_content` ran and files were actually skipped, purely additive to `is_referenced` semantics. Consumers reading `is_referenced` are unaffected by a new key.\n\n**Manifest:** all five new entries use absolute keys with `rel` and a `modes` table \u2014 canonical shape; none of the five files has a prior entry in the staged manifest (86 = 81 + 5 holds against the listed entries); the five referenced `.md` outputs are staged.\n\n**Hunted, not findings:** `~N`-suffixed real names colliding with ordinals (requires a same-base sibling group *and* a literal `~N` name; pairing stays hash-driven so output remains truthful); token exposed in the refusal `lock` payload (no privilege \u2014 an attacker with FS read can forge touches anyway, and with FS write the lock is moot); killed-holder lockout lasting `max_seconds + 300` (documented in the error string, operator-remediable, strictly better than the prior silent cursor corruption); empty-lock read window yields `pid None` in a cosmetic refusal; `os.write` partial/failed leaving a token-less lock (self-heals via the default-budget staleness path); Windows unlink-while-open fails conservatively to \"refused\" rather than break. None introduces a wrong result, lost update, or broken caller.\n\nVERDICT: CLEAR"
+ }
+}
