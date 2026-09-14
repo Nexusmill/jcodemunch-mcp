@@ -111,10 +111,10 @@
   "rel": "src\\jcodemunch_mcp\\investigator\\deletion_safety.py",
   "modes": {
    "bug": {
-    "sha": "fd3453f2c83e283aa493c7155d195a2f5f9a0e3994c0c103b3b0ada575aee76e",
-    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__investigator__deletion_safety.py__bug__fd3453f2.md",
-    "reviewed_at": "2026-09-05 23:30",
-    "model": "claude-fable-5-1 (Phase-3 gate over z-ai/glm-5.3-flash)",
+    "sha": "4486c91efb8ad1db918c5632f84845d2b88b06eba640c321fb19cdfcd98f5687",
+    "output": "C:\\Users\\User\\source\\repos\\jcodemunch-mcp\\.colibri_reviews\\src__jcodemunch_mcp__investigator__deletion_safety.py__bug__4486c91e.md",
+    "reviewed_at": "2026-09-13 21:05",
+    "model": "claude-opus-5 (in-session Phase-3 gate over the 2026-09-11 sub-agent summary, artifacts reaudit/jcm/)",
     "cost": 0.0
    }
   }

@@ -362,8 +362,17 @@ def investigate_deletion_safety(
         try:
             from ..tools.search_text import search_text  # noqa: PLC0415
 
-            hits = search_text(repo, target_name, storage_path=storage_path)
+            # The widest sweep search_text allows (its cap is 100 lines). It
+            # stops at the cap or at its regex time budget, and `_meta` says
+            # so: a sweep that stopped early has NOT looked at the rest of
+            # the repo, and nothing it failed to reach can count as absent.
+            hits = search_text(
+                repo, target_name, max_results=100, storage_path=storage_path
+            )
             text_ob.calls = 1
+            _meta = hits.get("_meta") or {}
+            swept_incomplete = bool(_meta.get("truncated") or _meta.get("timed_out"))
+            stopped_why = "timed out" if _meta.get("timed_out") else "hit its result cap"
             if "error" in hits:
                 # Mirror Obligation 2: a failed sweep is UNESTABLISHED, never
                 # "appears only in its own file" - the module's own invariant.
@@ -389,9 +398,18 @@ def investigate_deletion_safety(
                 )
                 text_ob.calls += len(other_files)
                 if live_m:
+                    # A hit is a hit whether or not the sweep finished.
                     text_ob.status = REFUTED
                     text_ob.evidence = [f"Name appears in {f}" for f in live_m[:5]]
                     text_ob.detail = {"files": live_m, "in_unreachable_files": dead_m}
+                elif swept_incomplete:
+                    text_ob.status = UNESTABLISHED
+                    text_ob.evidence = [
+                        f"search_text {stopped_why} after only unreachable files "
+                        f"({', '.join(dead_m[:3])}) - the rest of the repo was not "
+                        f"scanned, so absence elsewhere is not established"
+                    ]
+                    text_ob.detail = {"in_unreachable_files": dead_m, "sweep_incomplete": True}
                 else:
                     text_ob.status = SATISFIED
                     text_ob.evidence = [
@@ -399,6 +417,19 @@ def investigate_deletion_safety(
                         f"{', '.join(dead_m[:3])}"
                     ]
                     text_ob.detail = {"in_unreachable_files": dead_m}
+            elif swept_incomplete:
+                # Every line it saw was in the target's own file, and then it
+                # stopped. That is the sweep never reaching the file that would
+                # refute this obligation, not the absence of one - the same
+                # UNESTABLISHED-collapsed-into-SATISFIED hole the error branch
+                # closed, reached through truncation instead of failure.
+                text_ob.status = UNESTABLISHED
+                text_ob.evidence.append(
+                    f"search_text {stopped_why} with every match so far in "
+                    f"{target_file}; the rest of the repo was not scanned, so "
+                    f"absence elsewhere is not established"
+                )
+                text_ob.detail = {"sweep_incomplete": True}
             else:
                 text_ob.status = SATISFIED
                 text_ob.evidence.append(
