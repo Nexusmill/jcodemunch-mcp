@@ -1,0 +1,46 @@
+{
+ "type": "CLEAR",
+ "commit": "919c15fd5863b6eb0c8cff2772b4deed22947737",
+ "when": "20260913-221514",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "1f39f7d2897e5a9819b08b94d646474e9fc610eaa494952cde922781625aae55",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-220405",
+   "artifact": ".adversary\\reviews\\gate_20260913-220405.md"
+  },
+  "src/jcodemunch_mcp/parser/context/base.py": {
+   "sha": "7f3fa168981b3539936ac4e7ec5b3d8eec78356ca6aaac059f9e1798a4e13d4c",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-220405",
+   "artifact": ".adversary\\reviews\\gate_20260913-220405.md"
+  },
+  "src/jcodemunch_mcp/runtime/http_routes.py": {
+   "sha": "1022eedef1054c1eaaa37c9687448d0099fab9e3a6f648a8b31b1db8789df066",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-220405",
+   "artifact": ".adversary\\reviews\\gate_20260913-220405.md"
+  },
+  "src/jcodemunch_mcp/storage/selective.py": {
+   "sha": "83c54ceeb0fbb2025165eacb4b06c5dbbaa9899c4f56d8f0009daa612e07ba38",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-220405",
+   "artifact": ".adversary\\reviews\\gate_20260913-220405.md"
+  },
+  "src/jcodemunch_mcp/watch_all.py": {
+   "sha": "4bab7747592c9cd832da65d0876526556d3491857947dfd855ec3126733122d1",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-220405",
+   "artifact": ".adversary\\reviews\\gate_20260913-220405.md"
+  },
+  "tests/test_tail_batch2_reaudit.py": {
+   "sha": "3f34b652f8b4248f803c7435428ed8093aecc749056b87c5d619dc44b8c24c02",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-220405",
+   "artifact": ".adversary\\reviews\\gate_20260913-220405.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-220405.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 36010, 'completion_tokens': 10274, 'total_tokens': 46284, 'cost': 0.0078933365, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0078933365, 'upstream_inference_prompt_cost': 0.0040457235, 'upstream_inference_completions_cost': 0.003847613}, 'completion_tokens_details': {'reasoning_tokens': 9489, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/parser/context/base.py', 'src/jcodemunch_mcp/runtime/http_routes.py', 'src/jcodemunch_mcp/storage/selective.py', 'src/jcodemunch_mcp/watch_all.py', 'tests/test_tail_batch2_reaudit.py']\n\nHunted across all four code changes, the test file, and the manifest additions. What I verified against the staged bytes:\n\n**parser/context/base.py** \u2014 The seed of `context_parts` with `sym.ecosystem_context` happens before the provider loop; the join (`\"; \"`) and the keyword-merge dedup are untouched. Control path confirmed: a symbol with falsy `ecosystem_context` produces byte-identical output to the old code (only provider text in `context_parts`). `Symbol` accepts `ecosystem_context` with a default (the control test constructs without it and reads `\"\"`), so no AttributeError surface for symbols the pipeline passes. No provider-less caller can regress: `enrich_symbols` returns early on empty `providers` (unchanged).\n\n**storage/selective.py** \u2014 Double-checked locking is sound here: `_full` is published via a single slot assignment only after `_promote()` returns a fully built object, so the lock-free fast path cannot observe a half-built index. `threading.Lock` is not reentrant, but nothing inside the critical section re-enters `_promoted` (`_promote` is an injected callable over the store; the bookkeeping touches only slots). Lock is released on the RuntimeError path via `with`. No slot-name collision; `_promote_lock` is not in `EXACT_FIELDS`/`_PROVENANCE`. Unpicklability of the view is not newly introduced (`_partial` was already an index object).\n\n**watch_all.py** \u2014 The crash capture is correctly guarded: `run_task in done and not run_task.cancelled()` avoids the `.exception()`-on-cancelled raise (and a task that ends via `CancelledError` reports `cancelled()` True in modern Python). `raise crash` fires after the `finally` teardown; a cancellation arriving during teardown propagates out of `finally` and correctly wins over the crash. Clean-stop paths (stop_event via signal, Windows Ctrl+C as KeyboardInterrupt, external cancel) all leave `crash` None and return normally \u2014 the control test exercises the external-cancel path through the real function.\n\n**runtime/http_routes.py** \u2014 The validation calls the *exact* sanitiser `_resolve_db_path` already called (`_db_path(owner, name)`), so no previously-working request can be newly rejected: anything the new gate rejects would have escaped as an unhandled exception at DB-resolution time anyway. Gate order unchanged (503s first, missing-repo 400, then malformed-identifier 400); the success return shape `(owner, name, \"\"), None` is untouched and all three handlers unpack it identically. Echoing the attacker-supplied identifier back in a JSON 400 is standard, not a vuln.\n\n**Manifest** \u2014 Four new rows, all absolute-keyed with `rel` and a `modes` table, full shas, matching `.md` artifacts staged alongside; none of the four files had a prior entry in the manifest, so no duplicate-row fragmentation; no wrapper, no relative keys.\n\nNon-findings I considered and rejected: double `IndexStore` construction per request in http_routes (same construction pattern `_resolve_db_path` already used per request; lazy path-holder); a theoretical `generation_moved` publication window between `_full` assignment and the flag set (microseconds, telemetry-only, the promoted index answers identically either way); duplicate provider text on a hypothetical re-enrichment of already-enriched symbols (no such call path in evidence; incremental reindex builds fresh symbols); `rediscover_task` failure still exiting clean (pre-existing, `run()` swallows its own exceptions, not touched or worsened).\n\nNothing the change introduces or enables produces a wrong answer, a broken caller, or a silent failure.\n\nVERDICT: CLEAR"
+ }
+}
