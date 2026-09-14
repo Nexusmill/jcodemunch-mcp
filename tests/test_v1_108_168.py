@@ -108,11 +108,14 @@ class TestVerdictGate:
             result_count=0, index_changed=False
         )
 
-    def test_legacy_negative_evidence_still_fires_mid_rebuild(self):
-        """The zero-result trigger is unchanged; only the verdict state moved."""
-        ne = build_verdict(result_count=0, index_changed=True)["negative_evidence"]
-        assert ne is not None
-        assert ne["verdict"] == "no_implementation_found"
+    def test_legacy_negative_evidence_stays_silent_mid_rebuild(self):
+        """Flipped by the 2026-09-13 re-audit: a rebuild in flight cannot prove
+        absence, and v1.108.184's rule is that the legacy top-level claim never
+        contradicts a `degraded` verdict. The verdict carries the reason."""
+        out = build_verdict(result_count=0, index_changed=True)
+        assert out["negative_evidence"] is None
+        assert out["verdict"]["state"] == "degraded"
+        assert out["verdict"]["absence_refused"] is True
 
 
 class TestAbsenceRefusal:

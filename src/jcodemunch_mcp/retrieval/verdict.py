@@ -210,10 +210,15 @@ def build_verdict(
 
     Returns ``{"verdict": <_meta.verdict>, "negative_evidence": <dict|None>}``.
 
-    Backward compatibility: ``negative_evidence`` fires on exactly the historical
-    trigger (empty result, or best score below threshold) with the historical keys
-    and verdict names, so existing tests and the agent policy are unaffected. The
-    new ``verdict`` is purely additive.
+    Backward compatibility: ``negative_evidence`` keeps the historical keys and
+    verdict names, and fires on the historical trigger (empty result, or best
+    score below threshold) with one carve-out: a zero-result scan the verdict
+    marks ``degraded`` never carries it. That block is rendered at the TOP
+    LEVEL of the response as "Do not claim this feature exists", it survives
+    the default ``meta_fields: []`` that strips this verdict, and the agent
+    policy treats it as authoritative - so it must never contradict the state
+    computed here (v1.108.184 made that rule; the rebuild gate from v1.108.168
+    was the last exception to it).
     """
     terms = [t for t in (query_terms or []) if t]
     did_you_mean = _did_you_mean(source_files, terms)
@@ -429,21 +434,20 @@ def build_verdict(
             )
     _attach_coverage(verdict, coverage)
 
-    # --- legacy negative_evidence: unchanged trigger + shape ---
+    # --- legacy negative_evidence: historical shape, one carve-out ---
     negative_evidence = None
-    _packed_empty = result_count == 0 and (
-        (matches_before_packing or 0) > 0
-        or bool(incomplete)
-        or bool(moved_during_scan)
-        or freshness_unknown
-        or bool((working_tree or {}).get("blocks"))
-        or bool(absence_unprovable)
-    )
-    if _packed_empty:
+    # Every degraded gate above means "this scan cannot prove absence", which
+    # is exactly the set of reasons the legacy claim must stay silent for. The
+    # carve-out used to re-derive six of the ten gates by hand, so a scan that
+    # timed out, ran without its semantic provider, read a corpus proven
+    # incomplete, or was rebuilt underneath still said
+    # "no_implementation_found" beside a verdict saying `degraded`. Following
+    # the state closes the class, and a new gate cannot be left out again.
+    if result_count == 0 and state == STATE_DEGRADED:
         # The legacy block would say "no_implementation_found", and
         # search_symbols renders that as "Do not claim this feature exists" —
         # a false statement when matches were found and dropped by the packer,
-        # and an unfounded one when the mode that ran cannot establish absence
+        # and an unfounded one when the scan that ran cannot establish absence
         # at all (v1.108.184).
         pass
     elif result_count == 0 or below_threshold:
