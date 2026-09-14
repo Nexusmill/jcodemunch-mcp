@@ -1,0 +1,28 @@
+{
+ "type": "CLEAR",
+ "commit": "eb8be2291e346a02960b6eb61a1e5686d24727dd",
+ "when": "20260913-203316",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "cc9695e126292bf71659b940f6056664415cddf9b983489c985b062b8de90731",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-203250",
+   "artifact": ".adversary\\reviews\\gate_20260913-203250.md"
+  },
+  "src/jcodemunch_mcp/parser/parse_cache.py": {
+   "sha": "b5e604de8709f9808aab5d89f0e69bcb95ee45c8ed9af8b1dbfe547678b06c92",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-203250",
+   "artifact": ".adversary\\reviews\\gate_20260913-203250.md"
+  },
+  "tests/test_parse_cache_reaudit.py": {
+   "sha": "5459bc707e814b6aae28d15c1209c62f05f46d2f6a1ffda023fe7957e7e9fc3e",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-203250",
+   "artifact": ".adversary\\reviews\\gate_20260913-203250.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-203250.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 18357, 'completion_tokens': 11596, 'total_tokens': 29953, 'cost': 0.00855155, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.00855155, 'upstream_inference_prompt_cost': 0.00275355, 'upstream_inference_completions_cost': 0.005798}, 'completion_tokens_details': {'reasoning_tokens': 10742, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/parser/parse_cache.py', 'tests/test_parse_cache_reaudit.py']\n\n## Adversarial review\n\n**Scope of the change:** two `except` clauses in `cached_parse_file` gain `OSError`; a new regression test file; one new manifest row.\n\n**Claim-by-claim verification against the staged bytes:**\n\n1. **The defect is real and the diagnosis is exact.** `_connect` (parse_cache.py:88) runs `p.parent.mkdir(parents=True, exist_ok=True)` before `sqlite3.connect`. With a regular file at `JCODEMUNCH_PARSE_CACHE`, `Path.mkdir` re-raises `FileExistsError` (the `exist_ok` suppression only applies when the target `is_dir()`); with a file mid-path it raises `NotADirectoryError`. Both are `OSError` subclasses, neither is `sqlite3.Error`, so on the old bytes both propagated out of `cached_parse_file`'s read path \u2014 contradicting the module docstring's \"only a slower miss\" contract. The fix's placement is correct: on the read path the handler sits outside the inner deserialize `try` (so `ValueError`/`TypeError` handling is unchanged) and `parse_file` is invoked in the handler, outside any `try`, so real parse failures still propagate. On the write path, the only `OSError` source in the guarded block is `_connect`'s mkdir (`json.dumps`, `asdict`, `isoformat`, execute/commit raise `TypeError`/`ValueError`/`sqlite3.Error`), so the broadened catch is correctly scoped and cannot mask non-cache I/O.\n\n2. **Tests genuinely regression-test the fix.** I traced both parametrized shapes through `Path.mkdir`'s actual CPython logic (`except OSError: if not exist_ok or not self.is_dir(): raise`) \u2014 both raise on the old bytes (RED as claimed) and both degrade to a live parse on the new bytes, with the read-path `return` skipping the write path entirely, so the \"nothing was clobbered\" assertion holds structurally, not just incidentally. The two controls (usable dir caches exactly one row across a miss+hit pair; unset env is a pure pass-through writing nothing) pin the non-regression side. `monkeypatch` scopes the env var; no cross-test leakage.\n\n3. **Manifest:** the diff adds exactly one entry, and scanning the full staged manifest `parse_cache.py` appears exactly once (no pre-existing row it could duplicate \u2014 the other `parser/` entries are `languages`, `extractor`, `sql_preprocessor`, `imports`). Key is the absolute source path with `rel` and a `modes` table \u2014 canonical shape per doctrine. The `output` filename matches the staged `.colibri_reviews/src__jcodemunch_mcp__parser__parse_cache.py__bug__e2cc447d.md` from `git diff --cached --name-status`. The sha is a full 64-hex digest; I cannot recompute sha256 of the pre-fix blob here, but the author's prefix-match claim is consistent with the sibling rows and nothing contradicts it. JSON nesting in the diff tail is well-formed (entry closes, root closes; missing trailing newline is pre-existing). Counted entries: 58, matching the author's claim.\n\n4. **Hunted for enabled regressions and found none:** no caller can depend on `OSError` escaping (the change only converts a crash into the documented fallback); the unset-env pass-through branch is untouched; key computation, eviction, and deserialize paths are byte-unchanged; `KeyboardInterrupt`/`MemoryError` are not swallowed. The rebuttal's refusals (source_bytes exclusion in `_key`, eviction atomicity) are pre-existing design points this diff does not touch \u2014 not re-raised. The only inaccuracy found is a cosmetic one in the author *notes* (\"two debug-logged failures per parse\" \u2014 a persistently unusable dir yields one, since the read-path handler returns before the write path), which is not a code or test defect.\n\nNo defect introduced or enabled.\n\nVERDICT: CLEAR"
+ }
+}
