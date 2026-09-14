@@ -336,6 +336,14 @@ def enrich_symbols(symbols: list, providers: list[ContextProvider]) -> None:
 
     for sym in symbols:
         context_parts = []
+        if sym.ecosystem_context:
+            # The parser may already have said something here - template
+            # extraction tags macro/block symbols "jinja-template" /
+            # "twig-template" (template_shared.py) - and that tag is what the
+            # summarizer's prompt reads. Providers add to it; they used to
+            # replace it, and git blame (present in nearly every repo) always
+            # has something to add, so the tag was lost almost everywhere.
+            context_parts.append(sym.ecosystem_context)
         for provider in providers:
             cached = file_ctx_cache.get((provider.name, sym.file))
             if cached is None:

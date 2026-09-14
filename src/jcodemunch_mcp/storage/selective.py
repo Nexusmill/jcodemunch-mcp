@@ -45,6 +45,7 @@ sidecar is already there, and a test fails on any hand-rolled read-only URI.
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Callable, Optional
 
 logger = logging.getLogger(__name__)
@@ -94,6 +95,7 @@ class SelectiveIndexView:
     __slots__ = (
         "_partial", "_promote", "_full", "_fetch_symbol", "_extra",
         "_promotions", "_promoted_by", "_generation", "_generation_moved",
+        "_promote_lock",
         *_PROVENANCE,
         *EXACT_FIELDS,
     )
@@ -114,6 +116,10 @@ class SelectiveIndexView:
         object.__setattr__(self, "_promoted_by", None)
         object.__setattr__(self, "_generation", generation)
         object.__setattr__(self, "_generation_moved", False)
+        # One promotion, ever: the full load is the 7-11 minute cost on a
+        # large repo, and two threads that both saw `_full is None` used to
+        # both pay it (and count it twice).
+        object.__setattr__(self, "_promote_lock", threading.Lock())
         # Rows fetched one at a time after the snapshot, memoised so a repeated
         # lookup costs one query rather than one per call.
         object.__setattr__(self, "_extra", {})
@@ -167,7 +173,12 @@ class SelectiveIndexView:
     def _promoted(self, because: str = "unknown"):
         """Load the full index once and remember why."""
         full = self._full
-        if full is None:
+        if full is not None:
+            return full
+        with self._promote_lock:
+            full = self._full  # a thread that waited here finds it built
+            if full is not None:
+                return full
             logger.debug(
                 "Selective view promoting to a full index (attribute: %s)", because
             )

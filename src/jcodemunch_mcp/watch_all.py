@@ -161,6 +161,7 @@ async def watch_all(
     rediscover_task = asyncio.create_task(_rediscover_loop(), name="watch-all:rediscover")
     run_task = asyncio.create_task(manager.run(), name="watch-all:manager")
 
+    crash: Optional[BaseException] = None
     try:
         done, pending = await asyncio.wait(
             {rediscover_task, run_task, asyncio.create_task(stop_event.wait())},
@@ -168,6 +169,11 @@ async def watch_all(
         )
         for t in pending:
             t.cancel()
+        # FIRST_COMPLETED returns for a task that FAILED too. The manager
+        # dying used to look exactly like a clean stop: watch_all returned,
+        # the daemon exited 0, and nothing re-indexed until someone noticed.
+        if run_task in done and not run_task.cancelled():
+            crash = run_task.exception()
     except (KeyboardInterrupt, asyncio.CancelledError):
         pass
     finally:
@@ -184,6 +190,8 @@ async def watch_all(
                 await asyncio.wait_for(t, timeout=2.0)
             except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
                 pass
+    if crash is not None:
+        raise crash
 
 
 def storage_path_default() -> str:

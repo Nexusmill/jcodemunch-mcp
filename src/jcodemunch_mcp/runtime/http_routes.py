@@ -281,6 +281,15 @@ def _shared_handler_setup(
             status=400,
         )
     owner, name = repo
+    # The store's own sanitiser is the rule for what a component may contain
+    # (a second '/' in the name, a separator, a traversal). It raises
+    # ValueError, and that used to escape _resolve_db_path as an unhandled
+    # exception - the one validation failure in this module that was not a
+    # JSON 400. Run it once here, where the identifier is parsed.
+    try:
+        IndexStore(base_path=os.environ.get("CODE_INDEX_PATH"))._sqlite._db_path(owner, name)  # type: ignore[attr-defined]
+    except ValueError as exc:
+        return None, _json({"error": f"invalid repo identifier {owner}/{name}: {exc}"}, status=400)
     return (owner, name, ""), None
 
 
