@@ -1,0 +1,34 @@
+{
+ "type": "CLEAR",
+ "commit": "e2864a2e906b9ddfab921c7c6253cdd01d00bc85",
+ "when": "20260913-212103",
+ "files": {
+  ".colibri_reviews/_manifest.json": {
+   "sha": "8eac86e729c55589f7dd381fe71eff05cc22a94a716dfa7d441c142715b6d988",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-211210",
+   "artifact": ".adversary\\reviews\\gate_20260913-211210.md"
+  },
+  "src/jcodemunch_mcp/storage/embedding_matrix.py": {
+   "sha": "7fa566f4210d17d6177ae7c083e3316420aa9505cab466d0f6b0d1e6d8ff56b9",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-211210",
+   "artifact": ".adversary\\reviews\\gate_20260913-211210.md"
+  },
+  "src/jcodemunch_mcp/storage/embedding_store.py": {
+   "sha": "1ee22af4355a18b3aed4166437523f15aaa1099fde2a4a5cd4a5bed936107e99",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-211210",
+   "artifact": ".adversary\\reviews\\gate_20260913-211210.md"
+  },
+  "tests/test_embedding_matrix_reaudit.py": {
+   "sha": "fa0f47aa6bb92a5be1be7923f092bde988f7131552444c9f5aecd707bb603b00",
+   "model": "z-ai/glm-5.3-flash",
+   "when": "20260913-211210",
+   "artifact": ".adversary\\reviews\\gate_20260913-211210.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20260913-211210.md": "model: z-ai/glm-5.3-flash | usage: {'prompt_tokens': 26194, 'completion_tokens': 23107, 'total_tokens': 49301, 'cost': 0.0154826, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0154826, 'upstream_inference_prompt_cost': 0.0039291, 'upstream_inference_completions_cost': 0.0115535}, 'completion_tokens_details': {'reasoning_tokens': 22130, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.colibri_reviews/_manifest.json', 'src/jcodemunch_mcp/storage/embedding_matrix.py', 'src/jcodemunch_mcp/storage/embedding_store.py', 'tests/test_embedding_matrix_reaudit.py']\n\nVerification pass against the staged bytes:\n\n**`_build` dim handling (embedding_matrix.py).** The new guard `if not (isinstance(dim, int) and dim > 0): dim = len(raw_rows[0][1]) // itemsize` correctly falls back for `None`, `0`, negatives, and non-ints; `peek_dimension` can only return a positive-parseable int or `None` (`int(row[0])` failures are caught \u2192 `None`), so no path feeds a bogus width past the guard. The `dim <= 0` re-check is retained. Mismatched-row filtering, `skipped` counting, and both numpy/python normalisation paths are unchanged in structure; `expected_bytes` filtering still guarantees `np.frombuffer` gets exactly `dim*itemsize` bytes. `_build` is module-private with exactly one call site (updated); no positional-arg callers can break.\n\n**`peek_dimension` (embedding_store.py).** Same `connect_readonly` connection factory already pinned by `iter_raw`/`get_all_readonly`/`get_many`/`has_any` (v1.108.185/#398 lineage), so it inherits the established no-sidecar-creation, WAL-visible semantics \u2014 no new mtime/sidecar risk beyond what `test_v1_108_185` already pins for the identical connection on the same read path. Exception structure is sound: connect failure \u2192 `None` before the `try/finally`, query/int-parse failure \u2192 logged `None`, `conn.close()` in `finally`. Absent `meta` table \u2192 `None` \u2192 first-row fallback, which is byte-for-byte the old behavior. `get_dimension` itself is untouched.\n\n**Regression scenario I actively hunted:** persisted `embed_dimension` disagreeing with *all* rows while the *query* matches the rows (i.e., rows written without `set_dimension` ever succeeding) would turn \"worked by first-row luck\" into \"matrix is None\". But in every such state the old code's outcome was identical or worse: the query width tracks the current model, which is what `set_dimension` records at re-embed time; if meta is stale the old first-row path scored nothing too (wrong-width query \u2192 `score_all` \u2192 `{}`), and the only window where they diverge requires a write path that upserts embeddings while never recording dimension \u2014 no evidence such a path exists, and the invariant is pinned by the new test through the real `EmbeddingStore`. Transient windows during a live re-embed (meta updated, rows mixed) degrade to partial/empty semantic results and self-heal on the next stamp change \u2014 no worse than the old code's order-dependent coin flip, and the stamp re-check prevents caching the transient.\n\n**Cache/stamp interaction.** `peek_dimension` runs outside `_lock`, opens its own connection, and (per the pinned read-only semantics) does not move the `.db`/`-wal`/`-shm` stamp, so the post-build `fresh == stamp` cache path still functions; if it ever did touch a sidecar, the effect is only a skipped cache write, not staleness.\n\n**Tests.** The RED test genuinely discriminates: on old bytes the 3-wide legacy row lands first under both plausible scan orders (insertion order \u2014 it's inserted first; PK-index order \u2014 `\"a.py\"` sorts before `\"m.py\"`), giving dim=3 \u2192 `mat.dim == 4` fails. On new bytes the assertions hold on either scan order and on either numpy/pure-Python scoring path. Both controls are correct (no-meta fallback; inert mismatch counting). Fixture creates `meta` only; `symbol_embeddings` comes from `_connect` via `set_dimension`/`set_many` \u2014 consistent.\n\n**Manifest.** Exactly one new row, keyed by absolute source path, with `rel`, a `modes.bug` table, and a full 64-hex sha256 \u2014 canonical shape per doctrine. No prior `embedding_matrix.py` row existed (no duplicate). `embedding_store.py` correctly does **not** get a second row despite being modified (doctrine: duplicates are the finding, not the absence). No files wrapper, no relative keys. The full staged JSON is well-formed (entry/modes/bug nesting and root close verified against the staged bytes), and the staged review-record file (`A .colibri_reviews/src__...embedding_matrix.py__bug__e6c5dd2a.md`) matches the row's `output` path. Entry count 61 matches the author's claim.\n\nNo defect introduced or enabled that I can demonstrate from the provided bytes.\n\nVERDICT: CLEAR"
+ }
+}
