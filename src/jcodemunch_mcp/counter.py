@@ -56,9 +56,21 @@ STATE_CHANGING_ACTIONS: frozenset[str] = frozenset({
 # exists so the consolidation layer can never silently become an exec/mutation
 # backdoor (the line write-enabled competitors cross). This is the "safety
 # surface" property: the dispatcher is a charter checkpoint, not just ergonomics.
+# Each verb may carry its common inflections (execute/executor, evaluate,
+# delete_files, patched ...) before the trailing boundary: requiring the
+# boundary right after the bare verb let `execute_python_code`,
+# `evaluate_expression` and `delete_files_batch` through (re-audit
+# 2026-09-11). The boundary itself stays, so a verb embedded in another word
+# (subshell_helper, patchwork, evaluation_report, mvp_tool) is not a verb;
+# the live catalog is swept for false positives in tests.
 _FORBIDDEN_VERB_RE = re.compile(
-    r"(^|[._-])(exec|shell|run_command|spawn|eval|"
-    r"write_file|edit_file|patch|apply_patch|delete_file|rm|mv|chmod)($|[._-])",
+    r"(^|[._-])(?:"
+    r"exec(?:ute|utes|uted|uting|utor|utable)?|"
+    r"shell(?:s)?|run_command(?:s)?|spawn(?:s|ed|ing)?|"
+    r"eval(?:uate|uates|uated|uating|uator)?|"
+    r"write_file(?:s)?|edit_file(?:s)?|patch(?:es|ed|ing)?|apply_patch(?:es)?|"
+    r"delete_file(?:s)?|rm|mv|chmod"
+    r")($|[._-])",
     re.IGNORECASE,
 )
 
@@ -239,7 +251,7 @@ def catalog_entry(name: str, description: str, schema: dict) -> dict:
     }
     ex = EXAMPLES.get(name)
     if ex:
-        row["example"] = ex
+        row["example"] = dict(ex)  # never alias the shared global (as example_for does)
     return row
 
 
