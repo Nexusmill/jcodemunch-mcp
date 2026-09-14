@@ -1,6 +1,7 @@
 """Security utilities for path validation, secret detection, and binary filtering."""
 
 import os
+import zlib
 from pathlib import Path
 from typing import Optional
 
@@ -473,6 +474,71 @@ def get_max_response_bytes(
     if value < 0:
         return DEFAULT_MAX_RESPONSE_BYTES
     return value
+
+
+# --- import-scip input cap ---
+#
+# A SCIP index handed to `import-scip` is untrusted input the operator did not
+# write (a build artifact, often gzipped). gzip expands ~1000x on
+# low-entropy input, so a few KB on disk can demand gigabytes when
+# decompressed whole. The runtime ingest endpoints cap their bodies on the
+# wire AND after decompression (`runtime_ingest_max_body_bytes`); the SCIP
+# reader now carries the same two-sided cap. 256 MiB is a stated bound that
+# clears every real index seen (scip-typescript on a large monorepo runs to
+# tens of MB), not a discovered one; 0 opts out.
+DEFAULT_MAX_SCIP_IMPORT_BYTES = 256 * 1024 * 1024  # 256 MiB
+MAX_SCIP_IMPORT_BYTES_ENV_VAR = "JCODEMUNCH_SCIP_IMPORT_MAX_BYTES"
+
+
+def get_max_scip_import_bytes(
+    max_bytes: "Optional[int]" = None,
+    repo: "Optional[str]" = None,
+) -> int:
+    """Resolve the import-scip input cap (on disk AND decompressed) from arg or config.
+
+    Same shape and same rules as ``get_max_response_bytes``: an explicit
+    argument wins, a literal 0 opts out, anything invalid in config falls back
+    to the default rather than uncapping.
+    """
+    if max_bytes is not None:
+        if max_bytes < 0:
+            raise ValueError("max_bytes must be non-negative")
+        return max_bytes
+
+    value = _config.get("scip_import_max_bytes", DEFAULT_MAX_SCIP_IMPORT_BYTES, repo=repo)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return DEFAULT_MAX_SCIP_IMPORT_BYTES
+    if value == 0:
+        return 0  # explicit opt-out
+    if value < 0:
+        return DEFAULT_MAX_SCIP_IMPORT_BYTES
+    return value
+
+
+def bounded_gunzip(raw: bytes, cap: int) -> Optional[bytes]:
+    """Gzip-decompress at most ``cap`` output bytes; ``None`` when exceeded.
+
+    Decompresses incrementally via zlib so a gzip bomb never materialises
+    more than ``cap + 1`` output bytes in memory. Handles concatenated
+    multi-member streams. Raises ``zlib.error`` on malformed/truncated input.
+    Shared by the runtime ingest endpoints and the SCIP reader so there is
+    one gzip-bomb guard, not two.
+    """
+    out = bytearray()
+    buf = raw
+    while buf:
+        d = zlib.decompressobj(wbits=31)
+        while True:
+            out += d.decompress(buf, cap + 1 - len(out))
+            if len(out) > cap:
+                return None
+            buf = d.unconsumed_tail
+            if d.eof or not buf:
+                break
+        if not d.eof:
+            raise zlib.error("compressed stream ended before end-of-stream marker")
+        buf = d.unused_data
+    return bytes(out)
 
 
 def get_max_file_size(

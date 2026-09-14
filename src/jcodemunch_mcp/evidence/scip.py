@@ -28,9 +28,12 @@ handled (we only consume the start line, converted to 1-based).
 
 import gzip
 import logging
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator, Optional, Union
+
+from ..security import bounded_gunzip, get_max_scip_import_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -267,12 +270,45 @@ def parse_scip_bytes(data: bytes) -> ScipIndex:
     return index
 
 
-def parse_scip_file(path: str) -> ScipIndex:
+def parse_scip_file(path: str, max_bytes: Optional[int] = None) -> ScipIndex:
     """Read and parse a ``.scip`` file; ``.gz``-compressed input is handled
-    transparently (magic-byte sniff, not extension)."""
-    raw = Path(path).read_bytes()
+    transparently (magic-byte sniff, not extension).
+
+    The input is capped twice - on its size on disk and, for ``.gz``, on its
+    decompressed size - by ``max_bytes`` (``scip_import_max_bytes`` /
+    ``JCODEMUNCH_SCIP_IMPORT_MAX_BYTES`` when None; default 256 MiB; 0 = no
+    cap). A SCIP index is untrusted input and gzip expands ~1000x, so the
+    whole thing is never materialised past the cap: this is the runtime
+    ingest endpoints' gzip-bomb guard, reused.
+
+    Raises:
+        ValueError: over the cap (the message names the size, the limit and
+            the knob), a corrupt gzip stream, or not a SCIP index.
+        FileNotFoundError: no such file.
+    """
+    cap = get_max_scip_import_bytes(max_bytes)
+    p = Path(path)
+    if cap:
+        size = p.stat().st_size
+        if size > cap:
+            raise ValueError(
+                f"SCIP file too large: {size} bytes exceeds the {cap} byte cap "
+                f"(scip_import_max_bytes / JCODEMUNCH_SCIP_IMPORT_MAX_BYTES)."
+            )
+    raw = p.read_bytes()
     if raw[:2] == _GZIP_MAGIC:
-        raw = gzip.decompress(raw)
+        try:
+            decoded = bounded_gunzip(raw, cap) if cap else gzip.decompress(raw)
+        except (zlib.error, EOFError, OSError) as e:
+            raise ValueError(f"not a valid gzip stream ({e})") from e
+        if decoded is None:
+            raise ValueError(
+                f"SCIP file decompresses beyond the {cap} byte size limit (on disk: "
+                f"{len(raw)} bytes). This is the gzip-bomb guard; raise "
+                f"scip_import_max_bytes / JCODEMUNCH_SCIP_IMPORT_MAX_BYTES if a "
+                f"real index genuinely needs more."
+            )
+        raw = decoded
     return parse_scip_bytes(raw)
 
 

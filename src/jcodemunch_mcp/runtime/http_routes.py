@@ -55,6 +55,7 @@ from collections import OrderedDict
 from typing import TYPE_CHECKING, Any, Optional
 
 from .. import config as _config_mod
+from ..security import bounded_gunzip
 from ..storage import IndexStore
 from .ingest import ingest_otel_stream
 from .sql_ingest import ingest_sql_log_stream
@@ -188,28 +189,10 @@ def _resolve_repo_param(request: "Request") -> Optional[tuple[str, str]]:
     return None
 
 
-def _bounded_gunzip(raw: bytes, cap: int) -> Optional[bytes]:
-    """Gzip-decompress at most ``cap`` output bytes; ``None`` when exceeded.
-
-    Decompresses incrementally via zlib so a gzip bomb never materialises
-    more than ``cap + 1`` output bytes in memory. Handles concatenated
-    multi-member streams. Raises ``zlib.error`` on malformed/truncated input.
-    """
-    out = bytearray()
-    buf = raw
-    while buf:
-        d = zlib.decompressobj(wbits=31)
-        while True:
-            out += d.decompress(buf, cap + 1 - len(out))
-            if len(out) > cap:
-                return None
-            buf = d.unconsumed_tail
-            if d.eof or not buf:
-                break
-        if not d.eof:
-            raise zlib.error("compressed stream ended before end-of-stream marker")
-        buf = d.unused_data
-    return bytes(out)
+# ``_bounded_gunzip`` now lives in ``security.bounded_gunzip`` so the SCIP
+# reader's gzip-bomb guard is this exact code; the old name stays bound here
+# for its callers and for tests/test_v1_108_95.py, which imports it by name.
+_bounded_gunzip = bounded_gunzip
 
 
 async def _read_body(request: "Request") -> tuple[Optional[bytes], Optional[str]]:

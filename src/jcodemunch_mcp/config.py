@@ -59,6 +59,7 @@ ENV_VAR_MAPPING = {
     "JCODEMUNCH_ORG_INGEST_ENABLED": "org_ingest_enabled",
     "JCODEMUNCH_LICENSE_KEY": "license_key",
     "JCODEMUNCH_RUNTIME_INGEST_MAX_BODY_BYTES": "runtime_ingest_max_body_bytes",
+    "JCODEMUNCH_SCIP_IMPORT_MAX_BYTES": "scip_import_max_bytes",
     "JCODEMUNCH_SUMMARIZER_CONCURRENCY": "summarizer_concurrency",
     "JCODEMUNCH_SUMMARIZER_MAX_FAILURES": "summarizer_max_failures",
     "JCODEMUNCH_ALLOW_REMOTE_SUMMARIZER": "allow_remote_summarizer",
@@ -464,6 +465,7 @@ DEFAULTS = {
     "org_ingest_enabled": False,
     "license_key": "",  # jCodeMunch license key; gates the org-rollup (team SKU) feature only
     "runtime_ingest_max_body_bytes": 5_242_880,  # 5 MB
+    "scip_import_max_bytes": 268_435_456,  # 256 MiB; import-scip input cap, on disk and decompressed
     "summarizer_concurrency": 4,
     "summarizer_max_failures": 3,
     "allow_remote_summarizer": False,
@@ -562,6 +564,7 @@ CONFIG_TYPES = {
     "org_ingest_enabled": bool,
     "license_key": str,
     "runtime_ingest_max_body_bytes": int,
+    "scip_import_max_bytes": int,
     "summarizer_concurrency": int,
     "summarizer_max_failures": int,
     "allow_remote_summarizer": bool,
@@ -2345,6 +2348,10 @@ def generate_template() -> str:
   //   Per-request body cap for the ingest endpoints, in bytes (default
   //   5 MB). Checked on both the on-wire and decompressed size (gzip-bomb
   //   guard). Minimum 1024.
+  // "scip_import_max_bytes": 268435456,
+  //   Input cap for `import-scip`, in bytes (default 256 MiB). Checked on
+  //   the file's on-disk size and again on the decompressed size of a
+  //   .scip.gz (gzip-bomb guard). 0 disables the cap.
 
   // === Licensing ===
   // "license_key": "",

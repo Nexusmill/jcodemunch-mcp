@@ -96,10 +96,10 @@ pytest.importorskip("starlette")
 from starlette.applications import Starlette  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
-from jcodemunch_mcp.runtime.http_routes import (  # noqa: E402
-    _bounded_gunzip,
-    make_runtime_routes,
-)
+from jcodemunch_mcp.runtime.http_routes import make_runtime_routes  # noqa: E402
+# the bounded gunzip moved to security.py (import-scip shares it); the
+# runtime module still binds the old name, but its home is here now
+from jcodemunch_mcp.security import bounded_gunzip as _bounded_gunzip  # noqa: E402
 
 
 @pytest.fixture

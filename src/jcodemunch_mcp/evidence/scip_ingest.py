@@ -103,14 +103,17 @@ def ingest_scip_file(
     db_path: str,
     file_path: str,
     max_rows: int = DEFAULT_SCIP_MAX_ROWS,
+    max_bytes: Optional[int] = None,
 ) -> dict[str, Any]:
     """Ingest one SCIP index file into the scip_* tables.
 
-    Returns a counts dict; raises FileNotFoundError / ValueError for a
-    missing or non-SCIP input (the CLI wrapper turns those into
-    ``{"success": False}``).
+    ``max_rows`` caps the rows WRITTEN after parsing; ``max_bytes`` caps the
+    input itself (on disk and decompressed - see ``parse_scip_file``; None =
+    the ``scip_import_max_bytes`` config, default 256 MiB). Returns a counts
+    dict; raises FileNotFoundError / ValueError for a missing, oversized or
+    non-SCIP input (the CLI wrapper turns those into ``{"success": False}``).
     """
-    index = parse_scip_file(file_path)
+    index = parse_scip_file(file_path, max_bytes=max_bytes)
     dbp = Path(db_path)
 
     # Definition map: scip symbol string → (relative_path, 1-based line).
