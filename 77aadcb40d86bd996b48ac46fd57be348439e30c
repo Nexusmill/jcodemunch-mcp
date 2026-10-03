@@ -1,0 +1,29 @@
+{
+ "type": "CLEAR",
+ "commit": "77aadcb40d86bd996b48ac46fd57be348439e30c",
+ "caller": "unknown",
+ "when": "20261003-175704",
+ "files": {
+  ".githooks/.gitattributes": {
+   "sha": "d59c068482751b998e2701a727932753d63c849ad4220f3194548900c40dd7b7",
+   "model": "xai:grok-4.6",
+   "when": "20261003-175553",
+   "artifact": ".adversary\\reviews\\gate_20261003-175553.md"
+  },
+  ".githooks/adversary_audit.py": {
+   "sha": "3057073410aaa87b6b1763ba381732eb7ccfc6775cf78187de8b946fe0d36f14",
+   "model": "xai:grok-4.6",
+   "when": "20261003-175553",
+   "artifact": ".adversary\\reviews\\gate_20261003-175553.md"
+  },
+  ".githooks/adversary_text_rules_epoch": {
+   "sha": "ed69948d16cad62de4c2c48aea9fd872b74f1b9a9228237d86d424d42aade230",
+   "model": "xai:grok-4.6",
+   "when": "20261003-175553",
+   "artifact": ".adversary\\reviews\\gate_20261003-175553.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20261003-175553.md": "model: xai:grok-4.6 | provider: xai | usage: {'input_tokens': 10466, 'input_tokens_details': {'cached_tokens': 512}, 'output_tokens': 20425, 'output_tokens_details': {'reasoning_tokens': 20316}, 'total_tokens': 30891, 'num_sources_used': 0, 'num_server_side_tools_used': 0, 'cost_in_usd_ticks': 1427140000, 'context_details': {'input_tokens': 10466, 'output_tokens': 20432}} | scrubbed: 0 | files: ['.githooks/.gitattributes', '.githooks/adversary_audit.py', '.githooks/adversary_text_rules_epoch'] | caller: unknown\n\nThe text-files epoch is a fail-closed parallel of the existing hook-names walker: gated prefixes stay code, `.txt` is exempted only when HEAD\u2019s marker is a regular blob, a single `text-files` row, a full digest/ROOT, historically anchored, and `rev` is ancestor-or-equal of that digest. Defaults, missing/malformed/moved/shallow markers, and post-epoch commits all keep treating `.txt` as code. Hook-names behavior is unchanged.\n\nVERDICT: CLEAR"
+ }
+}
