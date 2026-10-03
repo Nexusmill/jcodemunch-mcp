@@ -1,0 +1,24 @@
+{
+ "type": "CLEAR",
+ "commit": "35958c40e221d657ef1ef23ad274dd2ca7c50a38",
+ "caller": "unknown",
+ "when": "20261003-150243",
+ "files": {
+  ".githooks/adversary_audit.py": {
+   "sha": "6077853f9883394a94c670c93a9a3f0f185521f4ced7c16817fb54f87939e090",
+   "model": "xai:grok-4.6",
+   "when": "20261003-150118",
+   "artifact": ".adversary\\reviews\\gate_20261003-150118.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20261003-150118.md": "model: xai:grok-4.6 | provider: xai | usage: {'input_tokens': 6392, 'input_tokens_details': {'cached_tokens': 512}, 'output_tokens': 5475, 'output_tokens_details': {'reasoning_tokens': 5382}, 'total_tokens': 11867, 'num_sources_used': 0, 'num_server_side_tools_used': 0, 'cost_in_usd_ticks': 448660000, 'context_details': {'input_tokens': 6392, 'output_tokens': 5482}} | scrubbed: 0 | files: ['.githooks/adversary_audit.py'] | caller: unknown\n\nThe staged delta only adds `.txt` to `CODE_EXTS`. `_is_code` already lowercases the extension, rename/delete handling is unchanged, and the HOOK_NAMES epoch path is untouched. The destination-history omission concern is settled by the author\u2019s run on this repo (baseline `d72a5ce6\u2026`, 64 walked / 60 audited, exit 0); Tools inventory is a different tree.\n\nVERDICT: CLEAR"
+ },
+ "adjudication": {
+  "denial": "reviews/gate_20261003-144909.md",
+  "outcomes": {
+   "rebutted-upheld": 1
+  },
+  "detail": ".adversary/adjudications.json"
+ }
+}
