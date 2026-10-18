@@ -1,0 +1,33 @@
+{
+ "type": "CLEAR",
+ "commit": "9414be9037179d51709d96df5f86652fe40d7bce",
+ "caller": "zcode",
+ "when": "20261018-071514",
+ "files": {
+  ".mcp.json": {
+   "sha": "27e89eab2313ed1138a8e4b542c4e7248fedd6054c72a0d7ef478f1e524f3d05",
+   "model": "deepseek/deepseek-v4.1-flash@baidu/fp8",
+   "verdict": "CLEAR",
+   "when": "20261018-071511",
+   "artifact": ".adversary\\reviews\\gate_20261018-071511.md"
+  },
+  ".repo-memory.json": {
+   "sha": "a917d660d7174eaed2eb57ec1f5e67162d6e09b952621dfea159cb1500be8820",
+   "model": "deepseek/deepseek-v4.1-flash@baidu/fp8",
+   "verdict": "CLEAR",
+   "when": "20261018-071511",
+   "artifact": ".adversary\\reviews\\gate_20261018-071511.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20261018-071511.md": "model: deepseek/deepseek-v4.1-flash@baidu/fp8 | provider: Baidu | usage: {'prompt_tokens': 1553, 'completion_tokens': 3277, 'total_tokens': 4830, 'cost': 0.0043983, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0043983, 'upstream_inference_prompt_cost': 0.0004659, 'upstream_inference_completions_cost': 0.0039324}, 'completion_tokens_details': {'reasoning_tokens': 3184, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.mcp.json', '.repo-memory.json'] | prompt: gate/adversary-review@1 (langfuse) | caller: zcode\n\nNo verifiable defect found: the two new config files are internally consistent (same `name`/`db_path`/table across `.mcp.json` env and `.repo-memory.json`), the `python -B -m repo_memory.server` invocation and Windows venv path are well-formed, and no provided bytes let me substantiate a contract break against the (unprovided) server code without inventing a specification.\n\nVERDICT: CLEAR"
+ },
+ "artifacts_sha256": {
+  ".adversary\\reviews\\gate_20261018-071511.md": {
+   "embedded": "372aa8076812a1661ca017b17874f32278f759a441e7d0913d44edea92a189b9",
+   "disk": "372aa8076812a1661ca017b17874f32278f759a441e7d0913d44edea92a189b9"
+  }
+ },
+ "mac_key_created": "2026-10-18T07:15:14",
+ "mac": "ca6f93d4879945427b89e4a41ffb3ad4eb6f587f3c2d04df8327dcabb6e8df71"
+}
