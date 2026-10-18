@@ -1,0 +1,104 @@
+{
+ "type": "CLEAR",
+ "commit": "4a0f0d13abcb9beac597febdd6fbe66c591468ea",
+ "caller": "zcode",
+ "when": "20261018-091649",
+ "files": {
+  ".zcode/config.json": {
+   "sha": "9d7c896dc3be3d7e87ce37ebfe81186a5b67cc012b8753f9e1af054966087110",
+   "model": "deepseek/deepseek-v4.1-flash@baidu/fp8",
+   "verdict": "WARN",
+   "when": "20261018-091628",
+   "artifact": ".adversary\\reviews\\gate_20261018-091628.md"
+  },
+  "_git_do.py": {
+   "sha": "1ad3beb71f068e5e158bd19789bd41a91968cf94e8bd4e1872ed86a7c5096e17",
+   "model": "deepseek/deepseek-v4.1-flash@baidu/fp8",
+   "verdict": "WARN",
+   "when": "20261018-091628",
+   "artifact": ".adversary\\reviews\\gate_20261018-091628.md"
+  },
+  "tools/repo_health/health_ledger.py": {
+   "sha": "f294fdde5912be4510573dca45d078b997742b0cd54ab31c6f33fed7d118de84",
+   "model": "deepseek/deepseek-v4.1-flash@baidu/fp8",
+   "verdict": "WARN",
+   "when": "20261018-091628",
+   "artifact": ".adversary\\reviews\\gate_20261018-091628.md"
+  },
+  "tools/repo_health/log_external.py": {
+   "sha": "784caa31771e855e33a990eba4fc00c0badaf99888d944b0d7a7ebc38c602c8f",
+   "model": "deepseek/deepseek-v4.1-flash@baidu/fp8",
+   "verdict": "WARN",
+   "when": "20261018-091628",
+   "artifact": ".adversary\\reviews\\gate_20261018-091628.md"
+  },
+  "tools/repo_health/repos.json": {
+   "sha": "aac2ab4e3804cf55a44ee9f4fbd7cb615f1c445f04a2d1a8da7f8916dadb54cf",
+   "model": "deepseek/deepseek-v4.1-flash@baidu/fp8",
+   "verdict": "WARN",
+   "when": "20261018-091628",
+   "artifact": ".adversary\\reviews\\gate_20261018-091628.md"
+  },
+  "tools/repo_health/summary_ingest.py": {
+   "sha": "560ee99cdb851f7c8c1e9faf9a903c78b534bca7ae34ed100d66051af8d4baaa",
+   "model": "deepseek/deepseek-v4.1-flash@baidu/fp8",
+   "verdict": "WARN",
+   "when": "20261018-091628",
+   "artifact": ".adversary\\reviews\\gate_20261018-091628.md"
+  },
+  "tools/repo_health/work_summary.py": {
+   "sha": "63e9c29d2e60ad57b24d65b980d94bfda0f88a68bb8a18da0d373173337f3cc9",
+   "model": "deepseek/deepseek-v4.1-flash@baidu/fp8",
+   "verdict": "WARN",
+   "when": "20261018-091628",
+   "artifact": ".adversary\\reviews\\gate_20261018-091628.md"
+  },
+  "tools/zcode_grounding.ps1": {
+   "sha": "0b75fdc9fa590de21f6df00abcdaed679dc9c6b21a655702f7cf19908866a5fa",
+   "model": "deepseek/deepseek-v4.1-flash@baidu/fp8",
+   "verdict": "WARN",
+   "when": "20261018-091628",
+   "artifact": ".adversary\\reviews\\gate_20261018-091628.md"
+  },
+  "tools/zcode_jcm_guard.ps1": {
+   "sha": "39ecf0011f21162680ba4a1c4cd64ecfc7e1b23964b163a8b94529c34d398df9",
+   "model": "deepseek/deepseek-v4.1-flash@baidu/fp8",
+   "verdict": "WARN",
+   "when": "20261018-091628",
+   "artifact": ".adversary\\reviews\\gate_20261018-091628.md"
+  },
+  "tools/zcode_jcm_mark.ps1": {
+   "sha": "1bbad7f1a2950277c6847a6ce0f15eedf1c16f287eef3c4ffe6c55c34ece8474",
+   "model": "deepseek/deepseek-v4.1-flash@baidu/fp8",
+   "verdict": "WARN",
+   "when": "20261018-091628",
+   "artifact": ".adversary\\reviews\\gate_20261018-091628.md"
+  },
+  "tools/zcode_repo_guards.ps1": {
+   "sha": "00737f8f1697e850bb6b1f8010876f468b2573151a5594098a49bdd2860f29b3",
+   "model": "deepseek/deepseek-v4.1-flash@baidu/fp8",
+   "verdict": "WARN",
+   "when": "20261018-091628",
+   "artifact": ".adversary\\reviews\\gate_20261018-091628.md"
+  }
+ },
+ "artifacts": {
+  ".adversary\\reviews\\gate_20261018-091628.md": "model: deepseek/deepseek-v4.1-flash@baidu/fp8 | provider: Baidu | usage: {'prompt_tokens': 71088, 'completion_tokens': 71811, 'total_tokens': 142899, 'cost': 0.106596432, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 3072, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.106596432, 'upstream_inference_prompt_cost': 0.020423232, 'upstream_inference_completions_cost': 0.0861732}, 'completion_tokens_details': {'reasoning_tokens': 71250, 'image_tokens': 0, 'audio_tokens': 0}} | scrubbed: 0 | files: ['.zcode/config.json', '_git_do.py', 'tools/repo_health/health_ledger.py', 'tools/repo_health/log_external.py', 'tools/repo_health/repos.json', 'tools/repo_health/summary_ingest.py', 'tools/repo_health/work_summary.py', 'tools/zcode_grounding.ps1', 'tools/zcode_jcm_guard.ps1', 'tools/zcode_jcm_mark.ps1', 'tools/zcode_repo_guards.ps1'] | prompt: gate/adversary-review@1 (langfuse) | caller: zcode\n\nI verified the three rebutted items against the staged bytes and did not re-raise them: (A) the outage row now stamps `\"current\": cur[\"name\"] if cur else HERE.parent.parent.name`, which resolves to `jcodemunch-mcp` and matches the guard's registry-name / leaf fallback; (B) the directive line now names all three scratch files; (C) the clamp is 30 with rewritten rationale. My independent check of (C)'s worst-case window found the assessment overshoot and the apparatus phase to be effectively mutually exclusive (the skip check runs after the loop), so I do not treat the comment's added terms as a live hook-timeout defect.\n\nFINDING 1 - LOW - `_git_do.py`, the post-`git add -A` flow (`if a.returncode != 0: fail = True` / `if gate_ok: c = run(\"commit\", ...)`)\n\nQuoted lines:\n`a = run(\"add\", \"-A\"); out.append(\"add rc=%d out=%r err=%r\" % (a.returncode, a.stdout[:200], a.stderr[-600:]))`\n`if a.returncode != 0:`\n`    fail = True`\n...\n`    if gate_ok:`\n`        c = run(\"commit\", \"-q\", \"-m\", msg)`\n\nContrast the sibling failure path, which does refuse: `out.append(\"ADVERSARY GATE: tool missing at %s - refusing to commit (G39).\" % GATE)`.\n\nTrigger: `git add -A` exits non-zero for a transient/per-file reason (e.g. a sharing violation on one file, a long-path failure) while the remaining paths stage normally. `fail` is set and the log records `add rc=1`, but nothing gates the commit on `a.returncode`; because the unstaged file keeps `git status --porcelain` non-empty, the flow enters the `else` branch, the gate `check` runs against the partial index, and `git commit -q -m msg` executes.\n\nImpact: the repo receives a commit that omits the changes the driver intended to stage - and because the notary `record` runs on the same code path, that partial commit is notarized as the reviewed state while the omitted modifications still sit in the working tree. The run does exit 1 (`fail` is set), but the commit has already landed; the missing-gate case shows the driver is willing to refuse a commit outright, so this ordering is an inconsistency in a safety-scoped script rather than an unreachable branch.\n\nVERDICT: WARN"
+ },
+ "adjudication": {
+  "denial": "reviews/gate_20261018-082716.md",
+  "outcomes": {
+   "fixed": 4,
+   "rebutted-upheld": 1
+  },
+  "detail": ".adversary/adjudications.json"
+ },
+ "artifacts_sha256": {
+  ".adversary\\reviews\\gate_20261018-091628.md": {
+   "embedded": "627b432234795538753fe2fa0d09ad5dc993b50d1d07efab3ef56ef62da51250",
+   "disk": "627b432234795538753fe2fa0d09ad5dc993b50d1d07efab3ef56ef62da51250"
+  }
+ },
+ "mac_key_created": "2026-10-18T07:15:14",
+ "mac": "8ca3b9c4634dd7e3caef69fdd14806dab9342a75680941238065504f6bec91d0"
+}
