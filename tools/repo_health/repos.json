@@ -1,0 +1,17 @@
+{
+  "_comment": "Registry for the session health protocol (G42, owner order 2026-10-15). This is the jcodemunch-mcp repo's OWN copy (ported 2026-10-18 from the Nexusmill master): the grounding twin, summary_ingest and zcode_repo_guards resolve tools/repo_health relative to THIS repo, and current=true marks jcodemunch-mcp for them. Keep the fleet list in sync with the Nexusmill master (tools/repo_health/repos.json) when repos are added/retired.",
+  "repos": [
+    {"name": "jcodemunch-mcp", "path": "C:/Users/User/source/repos/jcodemunch-mcp", "store": "E:/repo-memory/jcodemunch_mcp", "current": true, "notes": "code-retrieval MCP + jmunch marketplace source; owner added to ZCode 2026-10-18; store init + grounding twin port same day"},
+    {"name": "Nexusmill", "path": "C:/Users/User/source/repos/Nexusmill", "store": "E:/repo-memory/nexusmill"},
+    {"name": "Tools", "path": "C:/Users/User/source/repos/Tools", "store": "E:/repo-memory/tools"},
+    {"name": "colibri-code-review", "path": "C:/Users/User/source/repos/colibri-code-review", "store": "E:/repo-memory/colibri_code_review"},
+    {"name": "fleet", "path": "C:/Users/User/source/repos/fleet", "store": "E:/repo-memory/fleet"},
+    {"name": "Blink", "path": "C:/Users/User/source/repos/Blink", "store": "E:/repo-memory/blink"},
+    {"name": "Caliper", "path": "E:/AI/Caliper", "store": "E:/repo-memory/caliper"},
+    {"name": "3DPrinting", "path": "C:/Users/User/source/repos/3DPrinting", "store": "E:/repo-memory/3dprinting"},
+    {"name": "repo-memory", "path": "C:/Users/User/source/repos/repo-memory", "store": null, "notes": "harness repo; no own store - G43 falls back to the general store"},
+    {"name": "colibri-marketplace", "path": "C:/Users/User/source/repos/colibri-marketplace", "store": "E:/repo-memory/colibri_marketplace", "notes": "Nexusmill plugin marketplace (colibri-review); gate-ladder canonical-copy + release discipline lives here"},
+    {"name": "KokoroBookReader", "path": "C:/Users/User/source/repos/Nexusmill/KokoroBookReader", "store": null, "notes": "lives inside the Nexusmill repo"},
+    {"name": "general-store", "path": "E:/repo-memory/general", "store": "E:/repo-memory/general", "notes": "harness-level cross-repo store (G43 fallback target)"}
+  ]
+}

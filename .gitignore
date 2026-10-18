@@ -62,6 +62,11 @@ dmypy.json
 prompt.md
 todo.md
 
+# _git_do.py driver scratch
+_commit_msg.txt
+_git_out.txt
+_git_notary_pending
+
 CLAUDE.md
 .vbw-planning
 
