@@ -735,3 +735,13 @@ thing they do.
    green because this box has `max_folder_files` commented out, CI green because
    the runner has no config at all. **A test that passes on two machines and fails
    on a third, for a reason none of the three can see, is the defect.**
+
+# Global memory (thin stub - single source of truth lives outside this repo)
+<!-- STUBIFIED: managed by Tools/arm-repo/arm_repo.py - edit the imported file, not this stub -->
+
+@C:\Users\User\source\repos\Nexusmill\docs\GLOBAL_MEMORY.md
+
+<!-- The inherited global memory above is the owner's cross-repo context
+     (machine, business hard rules, protocols). If your harness did not
+     inline it, READ that file now - the ZCode skill gate (G-MEM) will deny
+     the first mutating work in this repo until the Read is on record. -->
