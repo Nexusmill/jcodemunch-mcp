@@ -2,14 +2,17 @@
 # Twin of tools/jcodemunch_guard.ps1 for the ZCode mount (.zcode/config.json,
 # hooks.events.PreToolUse, matcher Read|Bash). ZCode has no Grep/Glob tools - code search goes
 # through Bash - so the Bash arm judges the classic search verbs (grep / rg / findstr /
-# Select-String / find / fd / Get-ChildItem|gci|dir|ls with a recursive flag) aimed at this
-# repo's code, in addition to the Claude-style Read arm. The session marker is written by
-# zcode_jcm_mark.ps1 on any jCodemunch MCP call; ZCode payloads carry no session_id, so the id
-# arrives as the -SessionId argument expanded from ${CLAUDE_SESSION_ID} by the hook runner
-# (an unexpanded literal falls back to a shared "nosession" marker - documented residual).
+# Select-String / find / fd / Get-ChildItem|gci|dir|ls with a recursive flag) aimed at
+# LOCAL code repos, in addition to the Claude-style Read arm. The session marker is written
+# ONLY by zcode_jcm_mark.ps1 on a Skill(jcodemunch) invocation (v2); ZCode payloads carry
+# no session_id, so the id arrives as the -SessionId argument expanded from
+# ${CLAUDE_SESSION_ID} by the hook runner (an unexpanded literal falls back to a shared
+# "nosession" marker - documented residual).
 #
-# Ported 2026-10-18 from the Nexusmill twin for the jcodemunch-mcp repo (repo scoping and
-# messages adapted; the gate-round-hardened parsing logic is verbatim).
+# v2 SCOPE (owner order 2026-10-20, after the W3-session grep drift): the guard covers
+# EVERY repo under source\repos\, not just Nexusmill - the drift session grepped
+# Tools/colibri-marketplace freely because they sat outside the v1 scope. "Outside" now
+# means outside source\repos entirely (scratch, corpus, system paths stay exempt).
 #
 # Command-position rule: a search VERB is the FIRST token of a segment split on | ; & and
 # NEWLINE, so running e.g. tools/find_stats.py is not a search while "echo x\nrg foo tools/"
@@ -17,13 +20,16 @@
 # universal-tools plugin gates document.
 #
 # Target rule (one classification pass over the command tokens): the doc exemption needs
-# EVERY path-like target to be a doc; the outside-repo exemption needs EVERY path-like target
-# to be an absolute path outside this repo. A single mixed token keeps the command gated.
+# EVERY path-like target to be a doc; the outside-repos exemption needs EVERY path-like
+# target to resolve outside source\repos. A single mixed token keeps the command gated.
 # Relative Read file_paths resolve against the hook cwd before repo scoping.
 #
-# WHY CONDITIONAL RATHER THAN A FLAT DENY: Edit/Write require a prior Read of the file. The
-# real rule is "only fall back to Read/Bash-search immediately before editing a LOCATED file".
-# One jCodemunch call releases the guard for the session.
+# WHY THE SKILL IS THE RELEASE (v2): one bare jCodemunch call per session released every
+# later grep - the 2026-10-20 drift ran resolve_repo early (partial index, empty results)
+# and then grepped all day. Skill(jcodemunch) is the entry because the skill CONTRACT is
+# the health flow: analyze target indexes -> index_folder the stale ones -> verify the
+# fix -> only then proceed. Read/Bash-search is permitted only as the LAST step,
+# immediately before editing a file you have already located via jCodemunch.
 #
 # Escapes (owner's alone, same contract as the plugin gates): ZSKILL_GATE_OFF=1, and the
 # one-shot <TEMP>\zskill-gate\OVERRIDE which burns ONLY on a call that would be denied.
@@ -61,8 +67,9 @@ try {
         if (-not $isAbs) { $path = Join-Path $cwd $path }
         try { $path = [IO.Path]::GetFullPath($path) } catch { }
 
-        # Only guard files inside the jcodemunch-mcp repo; junk/ is scratch by convention.
-        if ($path -notlike "*\source\repos\jcodemunch-mcp\*" -and $path -notlike "*/source/repos/jcodemunch-mcp/*") { exit 0 }
+        # Only guard files inside a LOCAL repo (any source\repos checkout - v2 scope);
+        # junk/ is scratch by convention.
+        if ($path -notlike "*\source\repos\*" -and $path -notlike "*/source/repos/*") { exit 0 }
         if ($path -like "*\junk\*" -or $path -like "*/junk/*") { exit 0 }
     }
     else {
@@ -105,6 +112,7 @@ try {
             # a value, not a target - so "rg -e junk/ -e allocate" has NO targets and stays
             # gated as a cwd search (gate r9 F1)
             $patternTaken = $false
+            $flagPattern = $false   # -e/--regexp already supplied the pattern (third v2 review)
             $expectValue = $false
             foreach ($tk in ($segTokens | Select-Object -Skip 1)) {
                 $tl = $tk.Trim('"', "'").ToLower()
@@ -113,47 +121,88 @@ try {
                     # -name/-path are find's pattern flags but gci PARAMETERS - the value rule
                     # is scoped to find alone so "gci -Path docs/ -Recurse" keeps its target
                     # (gate r10 F2b)
-                    if (($valueFlags -contains $tl) -and ($verb -eq 'find' -or $tl -notin @('-name', '-path'))) { $expectValue = $true }
+                    if (($valueFlags -contains $tl) -and ($verb -eq 'find' -or $tl -notin @('-name', '-path'))) {
+                        $expectValue = $true
+                        if ($tl -in @('-e', '--regexp') -and ($patternVerbs -contains $verb)) { $flagPattern = $true }
+                    }
                     continue
                 }
-                if ((-not $patternTaken) -and ($patternVerbs -contains $verb)) { $patternTaken = $true; continue }
+                if ((-not $patternTaken) -and ($patternVerbs -contains $verb)) {
+                    # gate catch (third v2 review, 2026-10-20) + the r9 F1 decoy rule,
+                    # reconciled: a POSITIONAL pattern token is blanket-consumed as the
+                    # pattern even when path-shaped (decoy 'rg junk/ -e allocate' must
+                    # stay denied) - UNLESS a value flag (-e/--regexp) already supplied
+                    # the pattern, in which case the positional IS the target path
+                    # ('rg -e TODO <repopath>' from an outside cwd must stay denied).
+                    if (-not $flagPattern) { $patternTaken = $true; continue }
+                }
                 $t = $tk.Trim('"', "'")
                 $isPath = ($t -match '[\\/]') -or ($t -match '\.(md|txt|rst|py|js|ts|tsx|jsx|cs|c|cpp|h|hpp|rs|go|rb|java|ps1|mjs)$')
                 if (-not $isPath) { continue }
                 $sawTarget = $true
                 # EVERY non-POSIX token resolves (absolute included - an absolute junk/../
                 # stays lexical otherwise, gate r6 F3a). A POSIX-slash token naming THIS repo
-                # ('jcodemunch-mcp' in the token) also resolves so junk/../ collapses in that
-                # spelling too (r8 F1); other POSIX tokens stay LEXICAL: .NET GetFullPath
+                # in its FULL source/repos spelling also resolves so junk/../ collapses in that
+                # spelling too (r8 F1, v2 form). Other POSIX tokens stay LEXICAL, INCLUDING
+                # a bare /nexusmill prefix (DOCUMENTED RESIDUAL, the r8 F2 8.3 class: the
+                # Windows mounts emit /c/... full paths, which ARE handled, so the bare
+                # form is not concretely reachable): .NET GetFullPath
                 # ('/todo/') fabricates 'C:\todo\', which would read as legitimately outside.
                 # A token GetFullPath cannot resolve (glob metachars throw on .NET Framework,
                 # r6 F3b) classifies as CODE - fail-closed, never exempt. DOCUMENTED RESIDUAL
-                # (r8 F2): an 8.3 short name ("'jcodem~1'") evades the 'jcodemunch-mcp' substring and
+                # (r8 F2): an 8.3 short name ('nexus~1') evades the nexusmill substring and
                 # classifies outside - deliberate evasion, the subshell/indirection class.
                 $rt = $null
-                if ($t -match '^/' -and $t -notmatch 'jcodemunch-mcp') { $rt = $t }
+                if ($t -match '^/' -and $t -notmatch 'source[\\/]repos') { $rt = $t }
                 else { try { $rt = [IO.Path]::GetFullPath($t) } catch { } }
                 if ($null -eq $rt) { $allNonCode = $false; $allOutside = $false; continue }
                 $rtL = $rt.ToLower()
                 $nonCode = ($rtL -match '\.(md|txt|rst)$') -or ($rtL -match '(^|[\\/])docs([\\/]|$)') -or ($rtL -match '(^|[\\/])junk([\\/]|$)')
                 if (-not $nonCode) { $allNonCode = $false }
-                $absOutside = (($rtL -match '^[a-z]:[\\/]') -or ($rtL -match '^\\\\') -or ($rtL -match '^//') -or ($rtL -match '^/[^/]+/.')) -and ($rtL -notmatch 'jcodemunch-mcp')
+                # v2: "outside" = outside ALL local repos (source\repos in any spelling),
+                # so sibling-repo targets (Tools, colibri-marketplace, ...) stay guarded
+                # while the E: corpus and scratch stay exempt. A POSIX token under
+                # source/repos resolves through GetFullPath (the fabricated C:\... keeps
+                # the source/repos segment, so the classification holds).
+                $absOutside = (($rtL -match '^[a-z]:[\\/]') -or ($rtL -match '^\\\\') -or ($rtL -match '^//') -or ($rtL -match '^/[^/]+/.')) -and ($rtL -notmatch 'source[\\/]repos')
                 if (-not $absOutside) { $allOutside = $false }
             }
         }
         if (-not $isSearch) { exit 0 }
         if ($sawTarget -and $allNonCode) { exit 0 }
 
-        $inRepo = ($cwd -like "*\source\repos\jcodemunch-mcp*") -or ($cwd -like "*/source/repos/jcodemunch-mcp*") -or ($blob -match 'jcodemunch-mcp')
+        # v2 in-repo test (gate catch 2026-10-20, first v2 review): the blob terms match
+        # the WHOLE command including PATTERN tokens, so a pattern-only search that merely
+        # mentions 'nexusmill'/'source repos' ("zcat app.log | grep nexusmill") must NOT
+        # count as in-repo when the cwd is outside the repos and no path-like target
+        # exists. Blob terms apply ONLY to target-bearing commands, where the targets
+        # then classify.
+        $cwdRepo = ($cwd -like "*\source\repos\*") -or ($cwd -like "*/source/repos/*")
+        $blobRepo = ($blob -match 'source[\\/]repos') -or ($blob -match 'nexusmill')
+        # gate catch (fourth v2 review): a directory-change operand ('cd <repo> && rg TODO'
+        # from an outside cwd) must count as in-repo - cd is not a search verb so its
+        # operand never reached target classification and the command escaped.
+        $cdRepo = $false
+        foreach ($cdSeg in ($cmd -split '[|;&\r\n]+')) {
+            $cdTok = @((($cdSeg.Trim()) -split '\s+') | Where-Object { $_ })
+            if ($cdTok -and $cdTok[0].Trim('"', "'").ToLower() -in @('cd', 'pushd', 'set-location')) {
+                foreach ($cdPath in ($cdTok | Select-Object -Skip 1)) {
+                    $cp = $cdPath.Trim('"', "'")
+                    if (($cp -match 'source[\\/]repos') -or ($cp -match 'nexusmill')) { $cdRepo = $true }
+                }
+            }
+        }
+        $inRepo = $cwdRepo -or $cdRepo -or ($blobRepo -and $sawTarget)
         if (-not $inRepo) { exit 0 }
         if ($sawTarget -and $allOutside) { exit 0 }
     }
 
-    # Session marker, written by zcode_jcm_mark.ps1 on any jCodemunch tool call.
+    # Session marker, written ONLY by zcode_jcm_mark.ps1 on a Skill(jcodemunch)
+    # invocation (v2 - bare jCodemunch MCP calls no longer release).
     $sid = if ($SessionId) { $SessionId } else { [string]$payload.session_id }
     if (-not $sid -or $sid -eq '${CLAUDE_SESSION_ID}') { $sid = "nosession" }
     $marker = Join-Path $env:TEMP ("jcmz_used_" + ($sid -replace '[^A-Za-z0-9_\-]', '_') + ".flag")
-    if (Test-Path -LiteralPath $marker) { exit 0 }   # already complied this session
+    if (Test-Path -LiteralPath $marker) { exit 0 }   # skill ran this session
 
     # The one-shot escape burns ONLY here, at a call that would actually be denied (gate
     # r3 f7), and ONLY if the OVERRIDE is a REGULAR FILE that is actually deleted (EV-229
@@ -168,17 +217,22 @@ try {
     } catch { }
 
     $reason = @"
-BLOCKED by jcodemunch-mcp rule G6 (jCodemunch-first). You have not used jCodemunch yet this session.
+BLOCKED by Nexusmill rule G6 (jCodemunch-first, v2). The jcodemunch skill has not run
+this session - it is the mandatory entry for ALL code search and location.
 
-Do NOT read or grep source files to find things. Use the index - it costs a fraction of the tokens:
-  mcp__plugin_jcodemunch_jcodemunch__resolve_repo    - confirm the repo (phantom-man/jcodemunch-mcp)
-  mcp__plugin_jcodemunch_jcodemunch__search_symbols  - find a function/class by name or signature
-  mcp__plugin_jcodemunch_jcodemunch__search_text     - find a string, comment or config value
-  mcp__plugin_jcodemunch_jcodemunch__get_symbol_source - read JUST the symbol, not the whole file
-  mcp__plugin_jcodemunch_jcodemunch__get_file_outline  - see a file's structure without reading it
+Invoke Skill(jcodemunch) FIRST and follow it. Its contract (owner order 2026-10-20):
+  1. TARGETS - list every repo the task touches
+  2. ANALYZE - resolve_repo each target; index file_count vs the repo's tracked files;
+     a partial/stale index (the 2026-10-20 drift root cause) is a FIX trigger, not a
+     reason to grep
+  3. FIX - index_folder the unhealthy target (junk/media/.secrets ignores)
+  4. VERIFY - re-run resolve_repo + a smoke search that MUST return results
+  5. PROCEED - search_symbols / search_text / get_symbol_source / get_file_outline
 
-Read/Bash-search is permitted only as the LAST step, immediately before editing a file you have
-already located via jCodemunch. Make one jCodemunch call and this guard stops blocking for the session.
+grep/rg/find to LOCATE code is forbidden in every repo under source\repos. Read of a
+source file is permitted only immediately before editing a file you located via the
+index. A bare jCodemunch call does NOT release this guard - the skill does, because
+the skill is what checks index health.
 "@
 
     $out = @{
