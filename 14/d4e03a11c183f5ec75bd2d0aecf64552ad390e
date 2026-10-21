@@ -1,0 +1,20 @@
+{
+ "type": "OVERRIDE",
+ "commit": "14d4e03a11c183f5ec75bd2d0aecf64552ad390e",
+ "when": "20261021-075949",
+ "reason": "owner override 2026-10-21: hash-verified copies of gate-cleared canonical ad6ace10",
+ "files": {
+  "tools/zcode_jcm_guard.ps1": {
+   "sha": "76966f6163a15044fa96c59b4c8dd03db0dfa60ae73fee94c3d207a8d4b4460c"
+  }
+ },
+ "adjudication": {
+  "denial": "reviews/gate_20261021-034221.md",
+  "outcomes": {
+   "overridden": 3
+  },
+  "detail": ".adversary/adjudications.json"
+ },
+ "mac_key_created": "2026-10-18T07:15:14",
+ "mac": "f8769ba79fa304af25888e7715be0e4bcdb19616ac389b4c65f72bde9cd7e693"
+}
