@@ -81,7 +81,7 @@ try {
         $patternVerbs = @('grep', 'rg', 'findstr', 'select-string', 'sls', 'fd')
         $valueFlags = @('-e', '--regexp', '-g', '--glob', '--include', '--exclude', '-name', '-path')
         $isSearch = $false
-        $sawTarget = $false; $allNonCode = $true; $allOutside = $true
+        $sawTarget = $false; $allNonCode = $true; $allOutside = $true; $sawRelative = $false
         # segments keep ORIGINAL CASE: the recursive-flag test is case-sensitive (-R recurse
         # vs -r reverse) and the blob was lowercased (gate r6 F4 regression)
         foreach ($seg in ($cmd -split '[|;&\r\n]+')) {
@@ -101,10 +101,15 @@ try {
             $verb = $bn.ToLower()
             if (-not $verb -or $verbs -notcontains $verb) { continue }
             if ($verb -in @('ls', 'dir', 'gci', 'get-childitem')) {
-                # genuinely recursive flags only: -R clusters (-Ra), lone -r/-Recurse/-Depth
-                # (case-insensitive - PowerShell binding), --recursive, /s /S - reverse-sort
-                # clusters like -rt/-rh must not gate (r3 f4c, M2 MED 1, M3 MED 2, r6 F4, r7, r9 F3)
-                if ($seg -cmatch '\s(--recursive\b|(?i:-[a-z0-9]*ecurse)\b|-R[a-zA-Z]*\b|-r\b|(?i:-depth)\b|/[sS]\b)') { $isSearch = $true }
+                # genuinely recursive flags; every dash-alternative needs \s before
+                # the dash so file names like 'Test-Results'/'max-depth' never match
+                # (round-4 gate catch: the unanchored form denied legitimate ls)
+                if ($seg -cmatch '\s(--recursive\b)' -or
+                    $seg -cmatch '\s(?i:-[a-z0-9]*ecurse\b)' -or
+                    $seg -cmatch '\s(?i:-depth\b)' -or
+                    $seg -cmatch '\s-[a-zA-Z]*R[a-zA-Z]*\b' -or
+                    $seg -cmatch '\s-r\b' -or
+                    $seg -cmatch '\s/[sS]\b') { $isSearch = $true }
             } else { $isSearch = $true }
 
             # operand classification INSIDE the segment: for pattern-verbs the FIRST non-flag
@@ -118,10 +123,16 @@ try {
                 $tl = $tk.Trim('"', "'").ToLower()
                 if ($expectValue) { $expectValue = $false; continue }
                 if ($tl -match '^-' -or $tl -match '^/[a-z]{1,2}$') {
-                    # -name/-path are find's pattern flags but gci PARAMETERS - the value rule
-                    # is scoped to find alone so "gci -Path docs/ -Recurse" keeps its target
-                    # (gate r10 F2b)
-                    if (($valueFlags -contains $tl) -and ($verb -eq 'find' -or $tl -notin @('-name', '-path'))) {
+                    # -name/-path: find's pattern flags (value IS a pattern for find);
+                    # for ALL other verbs the value after -path is a real FILE PATH
+                    # that must reach target classification (the "value-carrying fix"
+                    # that skipped it was caught as a HIGH by the next review round:
+                    # skipping the path means sawTarget stays false and the guard
+                    # allows repo searches - the opposite of intended). So: -path
+                    # consumes a value ONLY for find (where it's a search pattern);
+                    # for everything else the next token reaches classification.
+                    if (($valueFlags -contains $tl) -and
+                        ($verb -eq 'find' -or $tl -notin @('-name', '-path'))) {
                         $expectValue = $true
                         if ($tl -in @('-e', '--regexp') -and ($patternVerbs -contains $verb)) { $flagPattern = $true }
                     }
@@ -140,6 +151,12 @@ try {
                 $isPath = ($t -match '[\\/]') -or ($t -match '\.(md|txt|rst|py|js|ts|tsx|jsx|cs|c|cpp|h|hpp|rs|go|rb|java|ps1|mjs)$')
                 if (-not $isPath) { continue }
                 $sawTarget = $true
+                # track RELATIVE targets (./ ../) in the main classification loop
+                # where flag values/patterns are already correctly skipped — a
+                # separate raw scan caught flag VALUES as relative (round-4 gate)
+                if ($t -match '^\./' -or $t -match '^\.\./' -or $t -eq '.' -or $t -eq './') {
+                    $sawRelative = $true
+                }
                 # EVERY non-POSIX token resolves (absolute included - an absolute junk/../
                 # stays lexical otherwise, gate r6 F3a). A POSIX-slash token naming THIS repo
                 # in its FULL source/repos spelling also resolves so junk/../ collapses in that
@@ -194,7 +211,11 @@ try {
         }
         $inRepo = $cwdRepo -or $cdRepo -or ($blobRepo -and $sawTarget)
         if (-not $inRepo) { exit 0 }
-        if ($sawTarget -and $allOutside) { exit 0 }
+        # relative targets (./ and ../ only — bare subdir/ names still resolve
+        # against the hook cwd and are NOT caught here) after a cd INTO a repo
+        # resolve inside it, so the outside-exemption is suppressed for them;
+        # ABSOLUTE outside targets (E:\corpus) stay exempt even after a cd
+        if ($sawTarget -and $allOutside -and -not ($cdRepo -and $sawRelative)) { exit 0 }
     }
 
     # Session marker, written ONLY by zcode_jcm_mark.ps1 on a Skill(jcodemunch)
